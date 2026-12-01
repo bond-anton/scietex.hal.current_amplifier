@@ -942,7 +942,12 @@ def test_missing_transport_raises_type_error():
 def test_derived_geometry_matches_the_amplifier_architecture():
     """The declared current range follows ``min(5, 10/G) / Rf``."""
     capabilities = EBICModbusV1Amplifier.capabilities
+    swing_v = capabilities.max_output_swing_v()
 
-    assert capabilities.max_input_current_a(1e6, 1.0) == pytest.approx(5e-6)
-    assert capabilities.max_input_current_a(1e6, 10.0) == pytest.approx(1e-6)
-    assert capabilities.max_output_swing_v() == 10.0
+    assert swing_v == 10.0
+    assert capabilities.preamp.input_current_range_a(
+        1e6, 1.0, swing_v
+    ) == pytest.approx(5e-6)
+    assert capabilities.preamp.input_current_range_a(
+        1e6, 10.0, swing_v
+    ) == pytest.approx(1e-6)

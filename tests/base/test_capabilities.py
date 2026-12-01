@@ -228,37 +228,11 @@ def test_max_output_swing_is_unknown_when_a_limit_is_missing(min_v, max_v):
     assert _with_known_geometry(min_v, max_v).max_output_swing_v() is None
 
 
-def test_max_input_current_divides_swing_by_transconductance():
-    """A symmetric 5 V range at 1e8 V/A allows 5e-8 A."""
-    assert _with_known_geometry(-5.0, 5.0).max_input_current_a(1e7, 10) == 5e-8
-
-
-def test_max_input_current_defaults_to_unity_boost():
-    """The default boost gain keeps the ceiling at swing divided by the resistor."""
-    capabilities = _with_known_geometry(-5.0, 5.0)
-
-    assert capabilities.max_input_current_a(1e7) == 5e-7
-
-
-def test_max_input_current_is_unknown_without_a_swing():
-    """Without both output limits no input-current ceiling can be derived."""
-    assert CurrentAmplifierCapabilities().max_input_current_a(1e7) is None
-
-
-@pytest.mark.parametrize("feedback_resistor_ohm", [0.0, -1.0])
-def test_max_input_current_rejects_non_positive_resistance(feedback_resistor_ohm):
-    """A non-positive feedback resistor is rejected before any division."""
-    capabilities = _with_known_geometry(-5.0, 5.0)
-
-    with pytest.raises(ValueError, match="feedback resistor"):
-        capabilities.max_input_current_a(feedback_resistor_ohm)
-
-
 def test_zero_boost_is_limited_by_the_preamp():
     """A non-amplifying boost leaves the preamp ceiling as the only limit."""
-    capabilities = _with_known_geometry(-5.0, 5.0)
+    preamp = PreampCapabilities(max_output_v=5.0)
 
-    assert capabilities.max_input_current_a(1e7, 0.0) == 5e-7
+    assert preamp.output_ceiling_v(0.0, 10.0) == 5.0
 
 
 def test_preamp_has_no_range_member():
@@ -295,23 +269,11 @@ def test_input_current_range_uses_the_preamp_ceiling(
     assert result == pytest.approx(expected)
 
 
-def test_amplifier_max_input_current_binds_at_the_preamp():
-    """The amplifier ceiling follows the preamp, not only the output swing."""
-    capabilities = _with_known_geometry(-10.0, 10.0)
-
-    assert capabilities.max_input_current_a(1e6, 1.0) == pytest.approx(5e-6)
-    assert capabilities.max_input_current_a(1e6, 3.0) == pytest.approx((10 / 3) / 1e6)
-
-
 def test_input_current_range_is_unknown_without_the_preamp_ceiling():
-    """An unset preamp ceiling makes both levels of the range unknown."""
+    """An unset preamp ceiling makes the range unknown."""
     preamp = PreampCapabilities()
-    capabilities = CurrentAmplifierCapabilities(
-        output_voltage=OutputVoltageCapabilities(min_v=-10.0, max_v=10.0)
-    )
 
     assert preamp.input_current_range_a(1e6, 1.0, 10.0) is None
-    assert capabilities.max_input_current_a(1e6, 1.0) is None
 
 
 def test_preamp_limited_current_ignores_the_booster():

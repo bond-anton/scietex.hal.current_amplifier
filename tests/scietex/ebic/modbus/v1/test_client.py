@@ -224,8 +224,14 @@ def test_driver_geometry_yields_the_documented_full_scale_current():
     capabilities = EBICModbusV1Preamp.capabilities
     # min(preamp.max_output_v, amplifier_swing / G) / Rf from
     # docs/amplifier-architecture.md section 7.
-    assert capabilities.max_input_current_a(1e6, 1.0) == pytest.approx(5e-6)
-    assert capabilities.max_input_current_a(1e6, 10.0) == pytest.approx(1e-6)
+    swing_v = capabilities.max_output_swing_v()
+    assert swing_v == 10.0
+    assert capabilities.preamp.input_current_range_a(
+        1e6, 1.0, swing_v
+    ) == pytest.approx(5e-6)
+    assert capabilities.preamp.input_current_range_a(
+        1e6, 10.0, swing_v
+    ) == pytest.approx(1e-6)
 
 
 def test_driver_declares_overcurrent_present_but_unobservable():

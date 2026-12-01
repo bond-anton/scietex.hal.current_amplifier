@@ -395,11 +395,16 @@ I_range = min(preamp.max_output_v, amp_swing_v / boost_gain) / Rf
 which is the `min(5, 10/G) / Rf` rule of §7: the pre-amp binds at `G = 1` and the
 booster at `G = 3, 10, 30` (see the binding table in §7).
 
-The capability API exposes the same rule. `PreampCapabilities` carries
-`input_current_range_a(rf, gain, swing)`, `preamp_limited_current_a(rf)` and
-`output_ceiling_v(gain, swing)`. `CurrentAmplifierCapabilities.max_input_current_a(
-rf, gain)` supplies the swing from `capabilities.output_voltage` and returns
-`None` when either the pre-amp ceiling or the amplifier swing is unknown.
+The capability API exposes the same rule on `PreampCapabilities`, where the
+caller supplies the swing: `input_current_range_a(rf, gain, swing)`,
+`preamp_limited_current_a(rf)` and `output_ceiling_v(gain, swing)`. The first and
+the third return `None` when the pre-amp ceiling or the amplifier swing is
+unknown; `preamp_limited_current_a` ignores the booster altogether.
+
+This is the booster clip, not the ceiling of a readable signal. The digitizer's
+span and the per-range null set what can actually be digitised, and the HAL
+models neither, so the readable ceiling is a product-layer property (see
+«Что из этого следует для потолка читаемого сигнала»).
 
 The channel designator is deliberately not a contract member. The low-Z and
 high-Z channels are a grouping of `feedback_resistor.options`, and a flat
@@ -449,12 +454,12 @@ happens after the transition completes.
   rather than by relay timing; `0` disables it (§4).
 
 The derived helpers remain computable from the capability set alone once the `Rf`
-values are known: `total_transconductance(feedback_resistor_ohm, boost_gain)`,
-`max_output_swing_v()` (returns `10.0` from `min_v`/`max_v`), and
-`max_input_current_a(feedback_resistor_ohm, boost_gain)`, which returns
-`min(5, 10/G) / Rf`. They take the resistor and gain as arguments, so they do not
-depend on a populated snapshot; `max_input_current_a` returns `None` when the
-pre-amp ceiling is unknown as well as when the amplifier swing is unknown.
+values are known: `total_transconductance(feedback_resistor_ohm, boost_gain)` and
+`max_output_swing_v()` (returns `10.0` from `min_v`/`max_v`). The current range
+follows from `preamp.input_current_range_a(feedback_resistor_ohm, boost_gain,
+swing_v)`, which returns `min(5, 10/G) / Rf` once the caller passes the swing or
+`None` when the pre-amp ceiling or the swing is unknown. They take the resistor,
+gain and swing as arguments, so they do not depend on a populated snapshot.
 
 ## 11. Resolved questions
 
@@ -634,20 +639,23 @@ output_voltage_v = 2.8655 + 3.0534 · G · (I·Rf + Vcomp)
 `100 нА` уже выводит тракт в насыщение (`5.44 В`), и паспортный предел `1 В`
 недостижим.
 
-### Что из этого следует для `max_input_current_a`
+### Что из этого следует для потолка читаемого сигнала
 
-`AmplifierCapabilities.input_current_range_a` считает предел как
+`PreampCapabilities.input_current_range_a` считает предел как
 `min(max_output_v, amplifier_swing_v / G) / Rf`, где `max_output_v` — паспортные
-`±5 В` выхода преампа. Измеренный предел читаемого сигнала — `0.863 В` на узле,
-поэтому паспортная формула завышает диапазон в `≈5.8 раза`, а не в 5: при
-`Rf = 1 МОм`, `G = 1` она даёт `5 мкА` против фактических `863 нА`.
+`±5 В` выхода преампа, а `amplifier_swing_v` — размах бустера на выходе. Это
+предел **бустера**, а не читаемого сигнала: измеренные `0.863 В` на узле задаёт
+шкала оцифровки (`5.5 В` минус нуль `2.8655 В`), которой HAL не располагает.
+При `Rf = 1 МОм`, `G = 1` паспортная формула даёт `5 мкА` против фактических
+`863 нА`, то есть завышает диапазон в `≈5.8 раза`, а не в 5.
 
-Ограничение живёт не в преампе, а в оцифровке (`5.5 В` шкалы минус нуль), так
-что менять `max_output_v` на `0.863` было бы неверной подменой смысла поля.
-Правильный вариант — отдельное поле «предел читаемого сигнала» либо перенос
-расчёта диапазона в потребитель (сейчас это делает UI). Решение отложено до
-подтверждения сквозного усиления: если окажется, что каскад всё-таки `×5`, а
-перед АЦП стоит делитель, изменится только трактовка, но не `0.863 В`.
+Потолок читаемого сигнала — свойство продуктового слоя: ему нужны размах АЦП и
+нуль для каждого диапазона, а HAL моделирует бустер, а не оцифровку. Поэтому
+предел считается в потребителе (сейчас это делает UI), а не в capability-наборе.
+Менять `max_output_v` на `0.863` было бы неверной подменой смысла поля: `5 В` —
+это честный клип преампа, а `0.863 В` — свойство другого узла. Если окажется,
+что каскад всё-таки `×5`, а перед АЦП стоит делитель, изменится только
+трактовка, но не `0.863 В`.
 
 ### Компенсация: напряжение на суммирующем узле
 

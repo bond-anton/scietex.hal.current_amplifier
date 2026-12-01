@@ -143,17 +143,21 @@ if state.feedback_resistor_ohm is not None:
     transconductance = capabilities.total_transconductance(
         state.feedback_resistor_ohm, boost_gain
     )
-    ceiling = capabilities.max_input_current_a(
-        state.feedback_resistor_ohm, boost_gain
+    swing_v = capabilities.max_output_swing_v()
+    ceiling = capabilities.preamp.input_current_range_a(
+        state.feedback_resistor_ohm, boost_gain, swing_v
     )
     print(transconductance, ceiling)
 ```
 
 `total_transconductance` returns `Rf * boost` in V/A and raises `ValueError` for a
-zero or negative resistor. `max_input_current_a` divides
+zero or negative resistor. `preamp.input_current_range_a` divides
 `min(preamp.max_output_v, amplifier_swing / boost_gain)` by the feedback resistor,
-so it accounts for both the pre-amp ceiling and the booster swing. It returns
-`None` when either the pre-amp ceiling or the output limits are unknown.
+so it accounts for both the pre-amp ceiling and the booster swing; it takes the
+swing as an argument and returns `None` when either the pre-amp ceiling or the
+swing is unknown. That is the booster clip. The current the digitizer can actually
+resolve depends on its span and on the per-range null, neither of which the HAL
+models, so the readable ceiling belongs to the product layer.
 
 ## Capabilities
 
@@ -192,7 +196,7 @@ Some rules the model enforces:
 - `Access(read=..., write=...)` separates reading from writing, and
   `bool(access)` is true when either direction is supported.
 - The input-current range is derived, not selected: given the feedback resistor,
-  the boost gain and the static clip limits, `max_input_current_a` returns
+  the boost gain and the booster swing, `preamp.input_current_range_a` returns
   `min(preamp.max_output_v, 10 V / G) / Rf`. `preamp.feedback_resistor` is the
   physical resistance in ohm that anchors the calculation.
 - `BandwidthCapabilities` covers four states: selectable-enumerated, selectable-
@@ -217,9 +221,10 @@ Some rules the model enforces:
   has no map entry. The message names the register and the missing detail.
 - `UnexpectedResponse` (an `OSError`) means a response cannot belong to the
   register it answers, such as a wrong register count.
-- `ValueError` comes from `total_transconductance` and `max_input_current_a` for a
-  non-positive feedback resistor, and from `resolve_driver` for an unknown driver
-  name; the message lists the available names.
+- `ValueError` comes from `total_transconductance` and
+  `preamp.input_current_range_a` for a non-positive feedback resistor, and from
+  `resolve_driver` for an unknown driver name; the message lists the available
+  names.
 
 ## EBIC v1.0 preamp
 

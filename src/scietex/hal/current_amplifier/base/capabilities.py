@@ -533,30 +533,3 @@ class CurrentAmplifierCapabilities:
         if limits.min_v is None or limits.max_v is None:
             return None
         return min(abs(limits.min_v), abs(limits.max_v))
-
-    def max_input_current_a(
-        self, feedback_resistor_ohm: float, boost_gain: float = 1.0
-    ) -> float | None:
-        """
-        Compute the input current at which the amplifier clips.
-
-        The ceiling is derived from the preamp feedback resistor, the boost gain
-        and the static clip limits; it is not a selectable control.
-
-        Args:
-            feedback_resistor_ohm: Transimpedance feedback resistance in ohm.
-            boost_gain: Dimensionless boost stage gain. The default of ``1.0``
-                is the unity gain this device family applies at power-on.
-
-        Returns:
-            float | None: The input-current ceiling in A, delegated to
-            :meth:`PreampCapabilities.input_current_range_a`. ``None`` when the
-            amplifier swing or the pre-amp ceiling is unknown.
-
-        Raises:
-            ValueError: If ``feedback_resistor_ohm`` is zero or negative, or
-                ``boost_gain`` is negative.
-        """
-        return self.preamp.input_current_range_a(
-            feedback_resistor_ohm, boost_gain, self.max_output_swing_v()
-        )
