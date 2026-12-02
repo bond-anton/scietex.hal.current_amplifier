@@ -227,45 +227,38 @@ that is harmless at unity gain pushes the output past the +/-10 V linear range;
 
 ## 6. Signal equations
 
-Stage 1 is an inverting transimpedance amplifier; stage 2 is an inverting booster
-whose reference input sums bias and compensation. With the active channel's
-feedback resistor `Rf_ch`, the pre-amp output is
+Stage 1 is an inverting transimpedance stage; stage 2 is an inverting booster
+whose reference input sums bias and compensation. The chain is modelled
+canonically in `scietex.api156.apps.ebic/src/scietex/api156/apps/ebic/current_model.py`:
 
 ```
-Vpre = -Rf_ch * Iin + Vbias
+Vp       = dU - Rf * (I_in + I_amp)
+Va       = G * (Vc + Vb_res - Vp)
+Vo       = V0 + Kv * G * (Vc + Vb_res - Vp)
+Vc       = (comp_dac_v - v_null_comp) * node_gain_comp
+Vb_res   = (bias_dac_v - v_null_bias) * node_gain_bias
+Vb_smp   = (bias_dac_v - v_null_bias) * bias_dac_scale
+null(Rf,G) = V0 - Kv * G * dU + Kv * G * Rf * I_amp
 ```
 
-The booster's reference input is `Vref = Vbias + Vcomp`, and it amplifies the
-difference between that reference and its inverting input:
+`Vp` is the pre-amp summing node, `Va` the booster output before the voltage
+amplifier, and `Vo` the digitizer reading. `Vc` and `Vb_res` are node voltages —
+the compensation DAC's realized volts and the residual bias mismatch mapped
+through the board wiring — not the DAC volts themselves. `Vb_smp` is the bias
+voltage across the sample and never enters the current equation. The bias terms
+cancel in the in-amp differential by design; `Vb_res` is only the residue of an
+imperfect cancellation.
 
-```
-Vout = G * (Vref - Vpre)
-```
-
-Substituting `Vpre` and `Vref`:
-
-```
-Vout = G * ((Vbias + Vcomp) - (-Rf_ch * Iin + Vbias))
-     = G * (Rf_ch * Iin + Vcomp)
-```
-
-The two inversions cancel: the pre-amp inverts `Iin` and the booster inverts
-again, so the overall stage is non-inverting with respect to `Iin`. `Vbias`
-appears in both stages with opposite sign and cancels. Compensation enters `Vout`
-with a `+`, so it nulls a negative input current:
-
-```
-Iin = -Vcomp / Rf_ch
-```
-
-**Sign convention (confirmed).** The pre-amp is inverting and the booster is
-inverting with bias and compensation summed on its reference, so the overall
-output is non-inverting with respect to `Iin`; `Vbias` cancels. This is fixed by
-the board design, not assumed, and is recorded in §11.
+**Sign convention (confirmed).** `Vp` falls as the measured current rises: at
+`Rf = 1 MOhm, G = 1` a `+100 nA` source reads `3.1854 V` against a `2.8655 V`
+null. `Vo` therefore rises with the current. This is fixed by the board design,
+not assumed, and is recorded in §11.
 
 ## 7. Limits and full-scale current
 
-Two clipping conditions bound the input current:
+Two clipping conditions bound the input current. `Vpre` here is the stage-1
+output and `Vout` the booster output; neither is the digitizer reading `Vo` of
+§6, which adds `V0` and the voltage-amplifier gain `Kv`.
 
 - **Pre-amp clip:** `|Vpre| <= 5 V`, so `|Iin| <= 5 / Rf_ch` (bias ignored, as
   it cancels and is set only to establish the operating point).
@@ -453,13 +446,20 @@ happens after the transition completes.
   before any dependent write, so the overshoot case is selected by construction
   rather than by relay timing; `0` disables it (§4).
 
-The derived helpers remain computable from the capability set alone once the `Rf`
-values are known: `total_transconductance(feedback_resistor_ohm, boost_gain)` and
-`max_output_swing_v()` (returns `10.0` from `min_v`/`max_v`). The current range
-follows from `preamp.input_current_range_a(feedback_resistor_ohm, boost_gain,
-swing_v)`, which returns `min(5, 10/G) / Rf` once the caller passes the swing or
-`None` when the pre-amp ceiling or the swing is unknown. They take the resistor,
-gain and swing as arguments, so they do not depend on a populated snapshot.
+The derived helpers are computable from the capability set alone:
+`total_transconductance(feedback_resistor_ohm, boost_gain)` returns
+`feedback_resistor_ohm * boost_gain` in V/A and rejects a non-positive resistor;
+`max_output_swing_v()` returns `min(|min_v|, |max_v|)` in V;
+`preamp_limited_current_a(feedback_resistor_ohm)` returns
+`max_output_v / feedback_resistor_ohm` and ignores the booster;
+`output_ceiling_v(boost_gain, amplifier_swing_v)` returns
+`min(max_output_v, amplifier_swing_v / boost_gain)` in V; and
+`input_current_range_a(feedback_resistor_ohm, boost_gain, amplifier_swing_v)`
+returns that ceiling divided by `feedback_resistor_ohm` in A.
+`preamp_limited_current_a` returns `None` when the pre-amp ceiling is unknown;
+`output_ceiling_v` and `input_current_range_a` return `None` when the pre-amp
+ceiling or the swing is unknown. They take the resistor, gain and swing as
+arguments, so they do not depend on a populated snapshot.
 
 ## 11. Resolved questions
 
@@ -500,7 +500,8 @@ gain and swing as arguments, so they do not depend on a populated snapshot.
 
 - [x] Sign convention: the pre-amp is inverting and the booster is inverting with
       bias and compensation summed on its reference, so the two inversions cancel
-      and the overall stage is non-inverting with respect to `Iin`; `Vbias`
+      and the overall stage is non-inverting with respect to `Iin`; the summing
+      node `Vp` falls as the current rises while the output `Vo` rises. `Vbias`
       cancels. The derivation is in §6.
 
 ### Settled by policy
@@ -597,29 +598,43 @@ Iin     = ( V_final / (finalGain · G) − Vcomp ) / Rf
 
 Модель `2.5 В`/`×2` заменена точечной подгонкой по эталону (см. следующий
 раздел); повторяемая процедура калибровки — по-прежнему отдельный этап.
-Уравнения §6 и §7 описывают аналоговую геометрию (`Vpre`, `Vout`,
+Уравнения §6 и §7 описывают аналоговую геометрию (`Vp`, `Vo`,
 `I_fullscale`) и этой подгонкой не затрагиваются: речь идёт только о трактовке
 `output_voltage_v` как отсчёта.
 
 ### Уточнённая модель по эталонному входу (2026-12-01, вечер)
 
 Эталон: `10 мВ` на `100 кОм`, то есть `100 нА`, подан на вход преампа и не
-менялся между точками. Свип `Rf` × `G` (семь групп замеров) даёт по МНК:
+менялся между точками. Свип `Rf` × `G` (семь групп замеров) подгоняется
+канонической моделью §6:
 
 ```
-output_voltage_v = 2.8655 + 3.0534 · G · (I·Rf + Vcomp)
+Vo = V0 + Kv · G · (Vc + Vb_res − Vp)
 ```
 
-- нуль `2.8655 В` — собственное смещение тракта, а не середина шкалы `2.5 В`;
-- сквозное усиление `3.0534 В` на вольт на входе инструментального усилителя —
-  это **не** `×5`: либо выходной каскад собран на `×3`, либо перед АЦП стоит
-  дополнительный делитель. Эту цифру нужно сверить со схемой;
+где `Va = G · (Vc + Vb_res − Vp)` — выход бустера до усилителя напряжения.
+
+- `V0 = 2.8655 В` — собственное смещение тракта, а не середина шкалы `2.5 В`;
+- `Kv = 3.0534 В` на вольт на входе инструментального усилителя — сквозной
+  коэффициент, включающий усилитель напряжения; это **не** `×5` (см. открытый
+  вопрос по `Kv` ниже);
+- `dU = 0`, `I_amp = 0`, `Vb_res = 0` в стендовой подгонке: источник смещения
+  был припаркован и не свипировался, поэтому модель вырождается ровно в
+  прежнюю стендовую аппроксимацию;
 - невязки по семи группам `≤ 19 мВ`, что при `Rf = 1 МОм` соответствует
   `≤ 6 нА`.
 
+**Что изменилось.** Прежняя эмпирическая подгонка заменена канонической
+`Vo = V0 + Kv · G · (Vc + Vb_res − Vp)`. Старая форма складывала четыре
+независимые величины (`V0`, `Kv`, `dU`, `I_amp`) в два числа, которые работают
+только при одном `Rf` и одном `G`, и смешивала вольты компенсации с вольтами
+узла компенсации `Vc`. Каноническая форма держит каждый член отдельно: `Vc` —
+напряжение на суммирующем узле после передаточной функции платы, а не отсчёт
+ЦАП.
+
 Пересчёт тех же отсчётов по этой модели:
 
-| `Rf` | `G` | `M`, В | `I`, нА | `Imax`, нА |
+| `Rf` | `G` | `M`, В | `I`, нА | `Imax↑`, нА |
 | --- | --- | --- | --- | --- |
 | 100 кОм | 1 | 2.8971 | 103.4 | 8628 |
 | 100 кОм | 3 | 2.9558 | 98.6 | 2876 |
@@ -634,8 +649,16 @@ output_voltage_v = 2.8655 + 3.0534 · G · (I·Rf + Vcomp)
 ошибка в `2.7` раза, почти целиком из-за неверного нуля.
 
 Потолок сигнала берётся не из паспортных `1 В` на входе инструментального
-усилителя, а из шкалы оцифровки: `(5.5 − 2.8655) / 3.0534 = 0.863 В`. Поэтому
-`Imax = 0.863 / (G·Rf)`, а не `1 / (G·Rf)`: при `Rf = 10 МОм` и `G = 1` вход
+усилителя, а из шкалы оцифровки и нуля каждого диапазона. Нуль не центрирован
+между рельсами, поэтому потолков два:
+
+```
+Imax↑ = (vo_max − null(Rf, G)) / (Kv · G · Rf)
+Imax↓ = (null(Rf, G) − vo_min) / (Kv · G · Rf)
+```
+
+При `Rf = 1 МОм`, `G = 1`, `vo_min = 0`, `vo_max = 5.5 В` это `0.8628 В` вверх
+(`862.8 нА`) и `0.9385 В` вниз (`938.5 нА`). При `Rf = 10 МОм` и `G = 1` вход
 `100 нА` уже выводит тракт в насыщение (`5.44 В`), и паспортный предел `1 В`
 недостижим.
 
@@ -644,28 +667,56 @@ output_voltage_v = 2.8655 + 3.0534 · G · (I·Rf + Vcomp)
 `PreampCapabilities.input_current_range_a` считает предел как
 `min(max_output_v, amplifier_swing_v / G) / Rf`, где `max_output_v` — паспортные
 `±5 В` выхода преампа, а `amplifier_swing_v` — размах бустера на выходе. Это
-предел **бустера**, а не читаемого сигнала: измеренные `0.863 В` на узле задаёт
-шкала оцифровки (`5.5 В` минус нуль `2.8655 В`), которой HAL не располагает.
+предел **бустера**, а не читаемого сигнала: читаемый предел задают шкала
+оцифровки и нуль каждого диапазона (`null(Rf, G)`), которых HAL не располагает.
 При `Rf = 1 МОм`, `G = 1` паспортная формула даёт `5 мкА` против фактических
-`863 нА`, то есть завышает диапазон в `≈5.8 раза`, а не в 5.
+`862.8 нА` вверх, то есть завышает диапазон в `≈5.8 раза`.
 
 Потолок читаемого сигнала — свойство продуктового слоя: ему нужны размах АЦП и
 нуль для каждого диапазона, а HAL моделирует бустер, а не оцифровку. Поэтому
 предел считается в потребителе (сейчас это делает UI), а не в capability-наборе.
-Менять `max_output_v` на `0.863` было бы неверной подменой смысла поля: `5 В` —
-это честный клип преампа, а `0.863 В` — свойство другого узла. Если окажется,
+Менять `max_output_v` на `0.8628` было бы неверной подменой смысла поля: `5 В` —
+это честный клип преампа, а `0.8628 В` — свойство другого узла. Если окажется,
 что каскад всё-таки `×5`, а перед АЦП стоит делитель, изменится только
-трактовка, но не `0.863 В`.
+трактовка `Kv`, но не `0.8628 В`.
+
+### Входной зажим
+
+Диоды на входе инструментального усилителя включены двумя параллельными
+цепочками, по два на направление, поэтому зажим наступает при `Vf ≈ 1.3–1.5 В`,
+а не при `0.7 В`. Зажим ограничивает оси компенсации и смещения, а не
+измеряемый ток: выходные рельсы (около `±1.0–1.2 В` дифференциально)
+достигаются раньше, и зажатый вход виден на узле компенсации, а не на выходе.
 
 ### Компенсация: напряжение на суммирующем узле
 
 ЦАП подаёт сигнал **до** инструментального усилителя, поэтому его действие —
 напряжение, а не ток: один и тот же шаг `40 мВ` даёт одинаковый сдвиг выхода при
-`Rf = 100 кОм` и `Rf = 1 МОм`, а при `G = 3` сдвиг втрое больше. Измеренный
-наклон — `6.06 В` выхода на вольт отсчёта АЦП, то есть `×1.985` после деления на
-`G`.
+`Rf = 100 кОм` и `Rf = 1 МОм`, а при `G = 3` сдвиг втрое больше. Канонически это
+`Vc = (comp_dac_v − v_null_comp) · node_gain_comp`; в `BENCH_DEFAULTS`
+`node_gain_comp = 1.985`. Измеренный наклон — `6.06 В` выхода на вольт
+`comp_dac_v`, то есть `×1.985` после деления на `G`.
 
-Покой компенсации — `2.454 В` по АЦП (≈`2.48 В` записанного), а не уровень
-парковки `2.50 В`: включение реле на парковке сдвигает отсчёт на `≈50 нА` при
-`Rf = 1 МОм`. Поэтому приложение учитывает компенсацию только при замкнутом
-реле и источнике `dac`, а рядом со слайдером печатает измеренный нуль.
+Покой компенсации — `v_null_comp = 2.454 В` (≈`2.48 В` записанного), а не
+уровень парковки `2.50 В`: включение реле на парковке сдвигает отсчёт на
+`≈50 нА` при `Rf = 1 МОм`. Поэтому приложение учитывает компенсацию только при
+замкнутом реле и источнике `dac`, а рядом со слайдером печатает измеренный нуль.
+
+### Открытый вопрос: расхождение `Kv` (`2.5` против `3.0534`)
+
+У `Kv` два кандидата, и расхождение между ними не объяснено:
+
+- `2.5` — из схемы: усиление усилителя напряжения плюс подъём `2.5 В`;
+- `3.0534` — из стендовой кампании: `BENCH_DEFAULTS.k_v`
+  (`scietex.api156.apps.ebic/src/scietex/api156/apps/ebic/current_model.py:101`).
+
+Разрыв — `22 %`: `(3.0534 − 2.5) / 2.5`. `k_v` — константа конкретной платы; она
+лежит в `BENCH_DEFAULTS` до тех пор, пока отдельный прогон её не измерит. Нули по
+диапазонам точны при любом из двух значений, потому что
+`null(Rf, G) = V0 − Kv·G·dU + Kv·G·Rf·I_amp` считается из `V0` и `dU`, а при
+`dU = 0` и `I_amp = 0` сводится к `V0`. Расхождение в `22 %` остаётся
+неразрешённым.
+
+Стендовое значение `3.0534` получено совместной подгонкой с остальными
+константами, а не отдельным измерением одного `Kv`, поэтому его нельзя
+объявлять измерением `Kv`. Победитель не выбран.
