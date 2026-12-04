@@ -24,7 +24,7 @@ classifiers = [
 requires-python = ">=3.10"
 dependencies = [
     "msgspec ~= 0.20.0",
-    "scietex.hal.serial >= 2.5.0, < 3.0.0",
+    "scietex.hal.serial >= 2.7.2, < 3.0.0",
     "pymodbus >=3.15,<3.16",
 ]
 

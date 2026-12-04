@@ -118,8 +118,10 @@ class FakeRelayAccess:
         writes: Every ``(index, state)`` handed to ``set_relay``, in order.
         log: The order-preserving log of writes shared with the patched sleep.
         reads: The number of ``read_relays`` calls.
+        overcurrent_reads: The number of ``read_input_overcurrent`` calls.
         fail_at: The one-based write ordinal that raises, or ``None``.
         echo_only: Whether a write is acknowledged without changing ``coils``.
+        input_overcurrent: The flag ``read_input_overcurrent`` returns.
     """
 
     def __init__(
@@ -129,13 +131,16 @@ class FakeRelayAccess:
         fail_at=None,
         echo_only=False,
         log=None,
+        input_overcurrent: bool | None = False,
     ) -> None:
         self.coils = list(POWER_ON_COILS if coils is None else coils)
         self.writes: list[tuple[int, bool]] = []
         self.log = TransitionLog() if log is None else log
         self.reads = 0
+        self.overcurrent_reads = 0
         self.fail_at = fail_at
         self.echo_only = echo_only
+        self.input_overcurrent = input_overcurrent
         self.connected = False
         self.closed = False
 
@@ -151,6 +156,11 @@ class FakeRelayAccess:
         """Return a copy of the coil vector and count the read."""
         self.reads += 1
         return tuple(self.coils)
+
+    async def read_input_overcurrent(self) -> bool | None:
+        """Return the configured comparator flag and count the read."""
+        self.overcurrent_reads += 1
+        return self.input_overcurrent
 
     async def set_relay(self, index: int, state: bool) -> None:
         """Record a write, optionally fail it, and apply it unless echoing only."""
@@ -628,7 +638,7 @@ async def test_readback_round_trips_every_setting():
                     assert state.input_current_a is None
                     assert state.dc_bias_level is None
                     assert state.bandwidth_hz is None
-                    assert state.input_overcurrent is None
+                    assert state.input_overcurrent is False
                     assert state.output_overload is None
                     assert state.input_compensation_level is None
                     assert (
@@ -653,6 +663,19 @@ async def test_read_data_carries_the_bias_compensation_source(coils, expected):
     state = await driver.read_data()
 
     assert state.bias_compensation_source is expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag", [True, False, None])
+async def test_read_data_carries_the_input_overcurrent_flag(flag):
+    """The semantic snapshot forwards the transport's comparator reading."""
+    fake = FakeRelayAccess(input_overcurrent=flag)
+    driver = _driver(fake)
+
+    state = await driver.read_data()
+
+    assert state.input_overcurrent is flag
+    assert fake.overcurrent_reads == 1
 
 
 @pytest.mark.asyncio
@@ -860,7 +883,7 @@ async def test_capability_surface_matches_the_relay_map():
         BiasCompensationSource.DAC,
     )
     assert capabilities.input_overcurrent.present is True
-    assert capabilities.input_overcurrent.read is False
+    assert capabilities.input_overcurrent.read is True
     assert not capabilities.bandwidth
     assert capabilities.filters.types == ()
     assert not capabilities.filters.enabled
@@ -876,6 +899,7 @@ async def test_capability_surface_matches_the_relay_map():
         "supports_preamp",
         "supports_boost",
         "supports_dc_bias",
+        "supports_input_overcurrent",
         "supports_input_compensation",
         "can_select_preamp",
         "can_set_boost",

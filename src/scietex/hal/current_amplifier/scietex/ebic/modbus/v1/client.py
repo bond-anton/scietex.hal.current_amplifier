@@ -1,12 +1,13 @@
 """Modbus RTU driver for the EBIC v1.0 preamp relay layer.
 
-The firmware in ``ebic_control`` exposes seventeen relay outputs and the
-communication settings that reach them. It has no ADC, DAC, measurement, status
-or unlock register, so this driver implements the relay layer. It declares only
+The firmware in ``ebic_control`` exposes seventeen relay outputs, the
+communication settings that reach them, and an Overcurrent comparator status at
+input register 53. It has no ADC, DAC, measurement or unlock register, so this
+driver implements the relay layer and the one comparator flag. It declares only
 what the raw coil layer alone can declare: the pre-amp's 5 V clip point, the
-booster's +/-10 V linear range, and the physical presence of the Overcurrent
-comparator. The relay-to-function map now fixes the selectable controls, but this
-driver still addresses raw coils, so the semantic layer built on it
+booster's +/-10 V linear range, and the readable Overcurrent comparator. The
+relay-to-function map fixes the selectable controls, but this driver still
+addresses raw coils, so the semantic layer built on it
 (``semantic.EBICModbusV1Amplifier``) declares them.
 
 The request layer is transport-independent: :class:`_RelayRequests` builds the
@@ -46,6 +47,7 @@ from pymodbus.pdu.register_message import (
     WriteSingleRegisterResponse,
 )
 from scietex.hal.serial import (
+    ModbusOperationError,
     ModbusSerialConnectionConfig,
     RS485Client,
     SerialConnectionConfig,
@@ -71,16 +73,18 @@ from .constants import (
     SLAVE_ADDRESS_MAX,
     SLAVE_ADDRESS_MIN,
 )
+from .exceptions import GATEWAY_TARGET_FAILED, ILLEGAL_DATA_ADDRESS
 from .identity import IDENTITY_REGISTER_COUNT, DeviceIdentity, decode_identity
 
 
 class _RelayRequests:
     """The transport-independent request layer of the EBIC v1.0 relay driver.
 
-    Every accessor here talks to the device only through :meth:`execute`, so a
-    sibling transport (RS485 today, TCP next) reuses the coil and register
-    protocol and supplies nothing but the connection. Subclasses provide the
-    three attributes and override :meth:`execute`.
+    Every accessor here talks to the device only through :meth:`_transact`, which
+    wraps :meth:`execute` with link-state tracking, so a sibling transport (RS485
+    today, TCP next) reuses the coil and register protocol and supplies nothing
+    but the connection. Subclasses provide the three public attributes and
+    override :meth:`execute`.
 
     Attributes:
         address: Modbus slave address carried by every request.
@@ -91,6 +95,8 @@ class _RelayRequests:
     address: int
     label: str
     logger: Logger
+    _input_overcurrent_supported: bool | None = None
+    _transport_lost: bool = False
 
     async def execute(
         self,
@@ -100,6 +106,32 @@ class _RelayRequests:
     ) -> ModbusPDU | None:
         """Send one request and return its response. Overridden by a transport."""
         raise NotImplementedError
+
+    async def _transact(self, request: ModbusPDU) -> ModbusPDU | None:
+        """Send one request and track whether the device was reachable.
+
+        A transport-level failure means the device did not answer: the request
+        timed out, the connection failed, or the gateway reported exception 11
+        (target device failed). The next successful request is then a
+        re-establishment, so an absent-register latch set before the outage is
+        cleared and the optional register is probed once more. A Modbus
+        exception response such as 2 (illegal data address) or 6 (busy) proves
+        that the device answered and never counts as a lost connection.
+
+        The two attribute updates on the success path run without an ``await``,
+        so they cannot interleave with another task on the same event loop.
+        """
+        try:
+            response = await self.execute(request)
+        except ModbusOperationError as exc:
+            if _is_transport_failure(exc):
+                self._transport_lost = True
+            raise
+        if self._transport_lost:
+            self._transport_lost = False
+            if self._input_overcurrent_supported is False:
+                self._input_overcurrent_supported = None
+        return response
 
     # -- relays ------------------------------------------------------------
 
@@ -122,7 +154,7 @@ class _RelayRequests:
             UnexpectedResponse: If the response carries fewer than seventeen
                 coils or is not a coil response.
         """
-        response = await self.execute(
+        response = await self._transact(
             ReadCoilsRequest(
                 address=COILS.RELAY_START,
                 count=RELAY_COUNT,
@@ -154,7 +186,7 @@ class _RelayRequests:
             UnexpectedResponse: If the response carries no coil value.
         """
         _check_relay_index(index)
-        response = await self.execute(
+        response = await self._transact(
             ReadCoilsRequest(address=index, count=1, dev_id=self.address)
         )
         if not isinstance(response, ReadCoilsResponse) or not response.bits:
@@ -180,7 +212,7 @@ class _RelayRequests:
             UnexpectedResponse: If the device does not echo the written coil.
         """
         _check_relay_index(index)
-        response = await self.execute(
+        response = await self._transact(
             WriteSingleCoilRequest(
                 address=index,
                 bits=[bool(state)],
@@ -217,7 +249,7 @@ class _RelayRequests:
         values = tuple(bool(state) for state in states)
         if len(values) != RELAY_COUNT:
             raise ValueError(f"expected {RELAY_COUNT} relay states, got {len(values)}")
-        response = await self.execute(
+        response = await self._transact(
             WriteMultipleCoilsRequest(
                 address=COILS.RELAY_START,
                 bits=list(values),
@@ -292,6 +324,48 @@ class _RelayRequests:
         )
         serial_hi, serial_lo = registers
         return (serial_hi << 16) | serial_lo
+
+    # -- status ------------------------------------------------------------
+
+    async def read_input_overcurrent(self) -> bool | None:
+        """
+        Read the input-overcurrent comparator.
+
+        Input register 53 is live and not latched: it is sampled per request and
+        reads 1 while the pre-amp output is over the comparator threshold, 0
+        otherwise. Firmware from ``f895ca8`` answers it; older firmware has no
+        register there and returns Modbus exception 2 (illegal data address).
+        The first read therefore probes the register: an illegal-data-address
+        response marks it absent and later calls return ``None`` without bus
+        traffic. The latch is cleared when a request succeeds after a
+        transport-level failure, because a device that was unreachable and is
+        reachable again may have been reflashed in between. Any other failure is
+        reported as unknown without disabling the feature, because a transient
+        bus error says nothing about whether the register exists.
+
+        Returns:
+            bool | None: ``True`` while overcurrent is active, ``False`` when it
+            is clear, or ``None`` when the register is unavailable or the read
+            failed.
+        """
+        if self._input_overcurrent_supported is False:
+            return None
+        try:
+            registers = await self._read_input(
+                INPUT_REGISTERS.OVERCURRENT, 1, "input overcurrent"
+            )
+        except (ModbusOperationError, UnexpectedResponse) as exc:
+            # The flag is an optional indication: a failed read must not fail
+            # the whole snapshot. Only a definitive illegal-data-address
+            # response proves the register is absent and disables it.
+            if (
+                isinstance(exc, ModbusOperationError)
+                and getattr(exc, "exception_code", None) == ILLEGAL_DATA_ADDRESS
+            ):
+                self._input_overcurrent_supported = False
+            return None
+        self._input_overcurrent_supported = True
+        return bool(registers[0])
 
     # -- communication settings -------------------------------------------
 
@@ -390,7 +464,7 @@ class _RelayRequests:
 
     async def _read_holding(self, address: int, count: int, label: str) -> list[int]:
         """Read holding registers and check the response length."""
-        response = await self.execute(
+        response = await self._transact(
             ReadHoldingRegistersRequest(
                 address=address,
                 count=count,
@@ -401,7 +475,7 @@ class _RelayRequests:
 
     async def _read_input(self, address: int, count: int, label: str) -> list[int]:
         """Read input registers and check the response length."""
-        response = await self.execute(
+        response = await self._transact(
             ReadInputRegistersRequest(
                 address=address,
                 count=count,
@@ -412,7 +486,7 @@ class _RelayRequests:
 
     async def _write_holding(self, address: int, value: int, label: str) -> None:
         """Write one holding register and check that the device echoed it."""
-        response = await self.execute(
+        response = await self._transact(
             WriteSingleRegisterRequest(
                 address=address,
                 registers=[value],
@@ -435,7 +509,7 @@ class EBICModbusV1Preamp(RS485Client, _RelayRequests, CurrentAmplifierProtocol):
 
     Attributes:
         capabilities: The static analog geometry the board fixes: the pre-amp
-            clip point, the booster linear range and the physical Overcurrent
+            clip point, the booster linear range and the readable Overcurrent
             comparator. No selectable control is declared here, because this
             class drives coils rather than functions; the semantic layer owns the
             relay map and declares the selectable groups.
@@ -443,13 +517,15 @@ class EBICModbusV1Preamp(RS485Client, _RelayRequests, CurrentAmplifierProtocol):
 
     # Only geometry is declared on the raw driver: it speaks coil indices, not
     # functions. The pre-amp clips at 5 V, the booster is linear over +/-10 V,
-    # and the Overcurrent comparator exists on the board but is unreachable over
-    # Modbus. The selectable groups are declared by the semantic layer, which
-    # owns the relay-to-function map and the Rf values.
+    # and the Overcurrent comparator is read from input register 53. The
+    # capability is advertised unconditionally; on firmware without the
+    # register the flag reads as None. The selectable groups are declared by
+    # the semantic layer, which owns the relay-to-function map and the Rf
+    # values.
     capabilities: ClassVar[CurrentAmplifierCapabilities] = CurrentAmplifierCapabilities(
         preamp=PreampCapabilities(max_output_v=5.0),
         output_voltage=OutputVoltageCapabilities(min_v=-10.0, max_v=10.0),
-        input_overcurrent=IndicationCapabilities(present=True, read=False),
+        input_overcurrent=IndicationCapabilities(present=True, read=True),
     )
 
     def __init__(
@@ -490,24 +566,39 @@ class EBICModbusV1Preamp(RS485Client, _RelayRequests, CurrentAmplifierProtocol):
     # stops narrowing the return type.
     async def read_data(self) -> AmplifierState:  # ty: ignore[incompatible-method-override]
         """
-        Return an empty snapshot.
+        Return the Overcurrent flag and leave the measured values unset.
 
         The EBIC v1.0 firmware reports no output voltage, current, gain, bias,
-        bandwidth, filter or status value. Every field therefore stays
-        ``None`` and the filter tuple stays empty. ``None`` is not zero and not
-        ``False``: the quantities are unknown, not idle. Relay levels are read
-        through :meth:`read_relays` instead.
+        bandwidth or filter value, so every field other than
+        ``input_overcurrent`` stays ``None`` and the filter tuple stays empty.
+        ``input_overcurrent`` is read from input register 53; when the firmware
+        does not implement that register it stays ``None``. ``None`` is not zero
+        and not ``False``: the quantity is unknown, not clear. Relay levels are
+        read through :meth:`read_relays` instead.
 
         Returns:
-            AmplifierState: A snapshot with every field unset.
+            AmplifierState: A snapshot with the comparator flag, when readable,
+            and every other field unset.
         """
-        return AmplifierState()
+        return AmplifierState(input_overcurrent=await self.read_input_overcurrent())
 
 
 def _check_relay_index(index: int) -> None:
     """Reject a relay index outside 0-16 before any bus traffic."""
     if not 0 <= index < RELAY_COUNT:
         raise IndexError(f"relay index must be 0-{RELAY_COUNT - 1}, got {index}")
+
+
+def _is_transport_failure(error: ModbusOperationError) -> bool:
+    """Return whether a failed request means the device was unreachable.
+
+    A device exception response proves that the device answered, so only a
+    missing exception code (timeout, connect or I/O failure) or code 11 (the
+    gateway could not reach the target) counts as a lost connection. Code 2
+    (illegal data address) is a valid negative answer and must never clear or
+    arm the overcurrent probe.
+    """
+    return error.exception_code in (None, GATEWAY_TARGET_FAILED)
 
 
 def _expect_registers(

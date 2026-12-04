@@ -58,18 +58,19 @@ class EBICModbusV1PreampTcp(_RelayRequests, CurrentAmplifierProtocol):
 
     Attributes:
         capabilities: The static analog geometry the board fixes: the pre-amp
-            clip point, the booster linear range and the physical Overcurrent
+            clip point, the booster linear range and the readable Overcurrent
             comparator. No selectable control is declared here, because this
             class drives coils rather than functions; the semantic layer owns the
             relay map and declares the selectable groups.
     """
 
     # Same geometry as the serial driver: this transport changes how a request
-    # reaches the board, not what the board can do.
+    # reaches the board, not what the board can do. The Overcurrent capability
+    # is advertised unconditionally; firmware without register 53 reports None.
     capabilities: ClassVar[CurrentAmplifierCapabilities] = CurrentAmplifierCapabilities(
         preamp=PreampCapabilities(max_output_v=5.0),
         output_voltage=OutputVoltageCapabilities(min_v=-10.0, max_v=10.0),
-        input_overcurrent=IndicationCapabilities(present=True, read=False),
+        input_overcurrent=IndicationCapabilities(present=True, read=True),
     )
 
     def __init__(  # noqa: PLR0913, PLR0917
@@ -218,33 +219,40 @@ class EBICModbusV1PreampTcp(_RelayRequests, CurrentAmplifierProtocol):
                 raise GatewayTargetFailed(
                     f"{self._prefix}gateway at {self._host}:{self._port} could "
                     f"not reach device {self.address}: exception code "
-                    f"{response.exception_code}"
+                    f"{response.exception_code}",
+                    response.exception_code,
                 )
             if response.exception_code == GATEWAY_BUSY:
                 raise GatewayBusy(
                     f"{self._prefix}gateway at {self._host}:{self._port} "
                     f"reported device {self.address} busy: exception code "
-                    f"{response.exception_code}"
+                    f"{response.exception_code}",
+                    response.exception_code,
                 )
             raise ModbusOperationError(
                 f"{self._prefix}device {self.address} returned exception code "
-                f"{response.exception_code}"
+                f"{response.exception_code}",
+                response.exception_code,
             )
         return response
 
     async def read_data(self) -> AmplifierState:
         """
-        Return an empty snapshot.
+        Return the Overcurrent flag and leave the measured values unset.
 
         The EBIC v1.0 firmware reports no output voltage, current, gain, bias,
-        bandwidth, filter or status value, so every field stays ``None`` and the
-        filter tuple stays empty. Relay levels are read through
-        :meth:`~.client._RelayRequests.read_relays` instead.
+        bandwidth or filter value, so every field other than
+        ``input_overcurrent`` stays ``None`` and the filter tuple stays empty.
+        The comparator is read from input register 53 through the inherited
+        request layer; firmware without that register reports ``None``. Relay
+        levels are read through :meth:`~.client._RelayRequests.read_relays`
+        instead.
 
         Returns:
-            AmplifierState: A snapshot with every field unset.
+            AmplifierState: A snapshot with the comparator flag, when readable,
+            and every other field unset.
         """
-        return AmplifierState()
+        return AmplifierState(input_overcurrent=await self.read_input_overcurrent())
 
     def _require_client(self) -> AsyncModbusTcpClient:
         """

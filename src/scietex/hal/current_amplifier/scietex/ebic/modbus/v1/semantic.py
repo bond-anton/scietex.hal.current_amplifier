@@ -132,6 +132,10 @@ class RelayAccess(Protocol):
         """Return all seventeen relay levels in coil order."""
         ...
 
+    async def read_input_overcurrent(self) -> bool | None:
+        """Return the input-overcurrent flag, or ``None`` when unreadable."""
+        ...
+
     async def set_relay(self, index: int, state: bool) -> None:
         """Drive one relay to a raw coil level."""
         ...
@@ -190,14 +194,14 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
 
     The driver maps the eight feedback resistors, the four booster gains, the
     bias enable, the compensation enable, the shared bias/compensation source
-    and the booster source onto the relay map. It reports the five readable
-    functions in :meth:`read_data`; every quantity the board cannot measure
-    stays ``None``.
+    and the booster source onto the relay map. It reports the five relay-backed
+    functions and the Overcurrent flag in :meth:`read_data`; every quantity the
+    board cannot measure stays ``None``.
 
     Attributes:
         capabilities: The selectable controls the relay map fixes, including
             the shared bias and compensation source, plus the board's static
-            output range and present-but-unreadable Overcurrent comparator.
+            output range and readable Overcurrent comparator.
         relays: The relay transport every operation is forwarded to.
         relay_settle_s: The delay inserted after a make write before the writes
             that depend on it, in seconds.
@@ -227,7 +231,7 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
             access=Access(read=True, write=True),
             options=(BiasCompensationSource.MANUAL, BiasCompensationSource.DAC),
         ),
-        input_overcurrent=IndicationCapabilities(present=True, read=False),
+        input_overcurrent=IndicationCapabilities(present=True, read=True),
     )
 
     relays: RelayAccess
@@ -303,9 +307,11 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
         """
         Return the function state one coil readback encodes.
 
-        The board reports no output voltage, current or status value, so every
-        field beyond the five relay-backed functions stays ``None`` and the
-        filter tuple stays empty. ``None`` is not zero and not ``False``: a
+        The board reports no output voltage, current or gain measurement, so
+        every field beyond the relay-backed functions and the Overcurrent
+        comparator stays ``None`` and the filter tuple stays empty. The
+        comparator flag is read from input register 53; firmware without that
+        register reports ``None``. ``None`` is not zero and not ``False``: a
         quantity the board cannot measure is unknown, not idle.
 
         Returns:
@@ -321,6 +327,7 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
             input_compensation_enabled=readback.input_compensation_enabled,
             bias_compensation_source=readback.bias_compensation_source,
             filters=(),
+            input_overcurrent=await self.relays.read_input_overcurrent(),
         )
 
     async def get_feedback_resistor(self) -> float:

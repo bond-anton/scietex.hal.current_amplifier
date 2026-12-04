@@ -108,6 +108,7 @@ def test_input_register_addresses():
     assert INPUT_REGISTERS.SERIAL_NUMBER_START == 33
     assert INPUT_REGISTERS.SERVICE_CONSTANT == 35
     assert INPUT_REGISTERS.RELAY_LEVEL_START == 36
+    assert INPUT_REGISTERS.OVERCURRENT == 53
 
 
 def test_identity_strings():

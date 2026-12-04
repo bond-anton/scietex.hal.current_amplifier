@@ -16,6 +16,10 @@ from pymodbus.pdu.bit_message import (
     WriteSingleCoilRequest,
     WriteSingleCoilResponse,
 )
+from pymodbus.pdu.register_message import (
+    ReadInputRegistersRequest,
+    ReadInputRegistersResponse,
+)
 from scietex.hal.serial import ModbusOperationError
 
 try:
@@ -30,6 +34,7 @@ try:
     )
     from src.scietex.hal.current_amplifier.scietex.ebic.modbus.v1.constants import (
         DEFAULT_SLAVE_ADDRESS,
+        INPUT_REGISTERS,
         RELAY_COUNT,
     )
 except ModuleNotFoundError:
@@ -44,6 +49,7 @@ except ModuleNotFoundError:
     )
     from scietex.hal.current_amplifier.scietex.ebic.modbus.v1.constants import (
         DEFAULT_SLAVE_ADDRESS,
+        INPUT_REGISTERS,
         RELAY_COUNT,
     )
 
@@ -359,6 +365,7 @@ def test_other_exception_codes_raise_a_plain_operation_error(fake_tcp):
 
         assert not isinstance(excinfo.value, GatewayTargetFailed)
         assert "exception code 2" in str(excinfo.value)
+        assert excinfo.value.exception_code == 0x02
 
     _run(scenario)
 
@@ -453,12 +460,109 @@ def test_no_response_expected_returns_none_without_reading(fake_tcp):
 # -- snapshot and semantic layer -------------------------------------------
 
 
-def test_read_data_returns_an_empty_snapshot_without_a_request(fake_tcp):
-    """The firmware reports no amplifier value, and no request is needed."""
+def test_read_data_reads_the_comparator_register(fake_tcp):
+    """The snapshot carries register 53 and opens the transport on demand."""
+    fake_tcp.next_responses = [ReadInputRegistersResponse(registers=[0])]
+
+    async def scenario(driver) -> None:
+        assert await driver.read_data() == AmplifierState(input_overcurrent=False)
+
+        client = fake_tcp.instances[0]
+        assert len(client.requests) == 1
+        _, request = client.requests[0]
+        assert isinstance(request, ReadInputRegistersRequest)
+        assert request.address == INPUT_REGISTERS.OVERCURRENT
+        assert request.count == 1
+        assert request.dev_id == DEFAULT_SLAVE_ADDRESS
+
+    _run(scenario)
+
+
+@pytest.mark.parametrize(("register", "expected"), [(1, True), (0, False)])
+def test_input_overcurrent_decodes_the_register(fake_tcp, register, expected):
+    """The TCP transport forwards the same 1 = active, 0 = clear mapping."""
+    fake_tcp.next_responses = [ReadInputRegistersResponse(registers=[register])]
+
+    async def scenario(driver) -> None:
+        assert await driver.read_input_overcurrent() is expected
+        assert driver._input_overcurrent_supported is True
+
+    _run(scenario)
+
+
+def test_illegal_data_address_disables_the_register_without_a_second_read(fake_tcp):
+    """Exception 2 maps onto the shared error, so the probe latches as absent."""
+    fake_tcp.next_responses = [ExceptionResponse(0x04, exception_code=0x02)]
+
+    async def scenario(driver) -> None:
+        assert await driver.read_input_overcurrent() is None
+        assert driver._input_overcurrent_supported is False
+        client = fake_tcp.instances[0]
+        assert len(client.requests) == 1
+
+        assert await driver.read_input_overcurrent() is None
+        assert len(client.requests) == 1
+
+    _run(scenario)
+
+
+def test_success_after_a_transport_failure_probes_the_register_again(fake_tcp):
+    """A gateway that reaches the device again gets one fresh probe."""
+    fake_tcp.next_responses = [
+        ExceptionResponse(0x04, exception_code=0x02),
+        ExceptionResponse(0x04, exception_code=0x0B),
+        _relay_response([False] * RELAY_COUNT),
+        ReadInputRegistersResponse(registers=[1]),
+    ]
+
+    async def scenario(driver) -> None:
+        assert await driver.read_input_overcurrent() is None
+        assert driver._input_overcurrent_supported is False
+
+        with pytest.raises(GatewayTargetFailed):
+            await driver.read_relays()
+        assert await driver.read_relays() == (False,) * RELAY_COUNT
+        assert driver._input_overcurrent_supported is None
+
+        assert await driver.read_input_overcurrent() is True
+        assert driver._input_overcurrent_supported is True
+
+        client = fake_tcp.instances[0]
+        assert len(client.requests) == 4
+        _, probe = client.requests[-1]
+        assert isinstance(probe, ReadInputRegistersRequest)
+        assert probe.address == INPUT_REGISTERS.OVERCURRENT
+
+    _run(scenario)
+
+
+def test_other_errors_do_not_disable_the_register(fake_tcp):
+    """A gateway busy response must not permanently hide the comparator."""
+    fake_tcp.next_responses = [
+        ExceptionResponse(0x04, exception_code=0x06),
+        ReadInputRegistersResponse(registers=[1]),
+    ]
+
+    async def scenario(driver) -> None:
+        assert await driver.read_input_overcurrent() is None
+        assert driver._input_overcurrent_supported is None
+        client = fake_tcp.instances[0]
+        assert len(client.requests) == 1
+
+        assert await driver.read_input_overcurrent() is True
+        assert driver._input_overcurrent_supported is True
+        assert len(client.requests) == 2
+
+    _run(scenario)
+
+
+def test_read_data_keeps_measuring_when_the_register_is_absent(fake_tcp):
+    """A missing register reports ``None`` without failing the snapshot."""
+    fake_tcp.next_responses = [ExceptionResponse(0x04, exception_code=0x02)]
 
     async def scenario(driver) -> None:
         assert await driver.read_data() == AmplifierState()
-        assert fake_tcp.instances == []
+        assert driver._input_overcurrent_supported is False
 
     _run(scenario)
 

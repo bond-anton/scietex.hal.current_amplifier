@@ -215,9 +215,11 @@ statement with the driver policy built on it.
       barrier of 8 ms (IM03 operate + bounce maxima) is awaited after the engage
       write and before the dependent writes, configurable via `relay_settle_s`, so
       the make-before-break overlap is deterministic rather than relay-dependent.
-- [x] **Overcurrent.** No ADC, no discrete-input function code and no MCU input
-      pin reach the signal, so it is unobservable through this firmware; whether
-      it reaches a connector is hardware-documentation only.
+- [x] **Overcurrent.** Firmware `f895ca8` exposes the comparator at input
+      register 53 (FC04), one live unlatched word, 1 = active. Earlier firmware
+      has no register there and answers exception 2; the driver probes lazily
+      and reports `None` (unknown), never a false clear. `output_overload` has
+      no detector.
 
 ## Consequences for the capability contract
 

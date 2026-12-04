@@ -10,10 +10,11 @@ amplifier can do, what it currently reads, and the asynchronous methods a driver
 implements. Two drivers target the EBIC v1.0 preamp over Modbus RTU:
 
 - `EBICModbusV1Preamp` (entry point `ebic_modbus_v1_preamp`) is the raw relay
-  driver: it exposes the seventeen relay coils and the communication settings,
-  which is what the firmware implements. Its state snapshot is empty and it
-  declares only the static analog geometry — the pre-amp +/-5 V clip point, the
-  booster +/-10 V linear range, and the presence of the Overcurrent comparator.
+  driver: it exposes the seventeen relay coils, the communication settings and
+  the Overcurrent comparator, which is what the firmware implements. It declares
+  only the static analog geometry — the pre-amp +/-5 V clip point, the booster
+  +/-10 V linear range, and the readable Overcurrent comparator (input register
+  53; `None` on firmware without it).
 - `EBICModbusV1Amplifier` (entry point `ebic_modbus_v1`) is the semantic layer
   built on those coils. It owns the relay-to-function map and implements the
   amplifier contract: feedback resistor, boost gain, DC bias enable and input
@@ -89,7 +90,7 @@ asyncio.run(main(amplifier))
 ```
 
 `amplifier` is a driver instance. With the raw `EBICModbusV1Preamp`,
-`read_data()` returns an empty snapshot and commands go through its relay
+`read_data()` returns only the Overcurrent flag and commands go through its relay
 methods; use the semantic `EBICModbusV1Amplifier` when you want the amplifier
 contract. It drives the same coils through the function map:
 
@@ -290,10 +291,14 @@ finally:
 
 The raw `EBICModbusV1Preamp` declares only the static analog geometry:
 `preamp.max_output_v = 5.0`, `output_voltage` over +/-10 V, and
-`input_overcurrent = IndicationCapabilities(present=True, read=False)`. Every
-`supports_*`/`can_*` property stays `False`, and `read_data()` returns an
-`AmplifierState` whose fields are all `None` with an empty filter tuple: the
-firmware has no measurement or status register, so `None` is not zero.
+`input_overcurrent = IndicationCapabilities(present=True, read=True)`. The
+comparator is read from input register 53 on firmware `f895ca8` and later; on
+older firmware, which answers that address with exception 2, the flag is `None`
+and later reads stay local until a reconnect after a transport-level outage
+re-probes the register once. Every other `supports_*`/`can_*` property stays
+`False`, and `read_data()` returns an `AmplifierState` whose measured fields are
+all `None` with an empty filter tuple: the firmware has no measurement register,
+so `None` is not zero.
 
 The semantic `EBICModbusV1Amplifier` layers the relay map on those coils and
 declares the selectable controls the map fixes:
@@ -304,7 +309,8 @@ declares the selectable controls the map fixes:
   readable and writable.
 
 `read_data()` decodes the coil pattern into `AmplifierState` for those four
-functions; every other field stays `None`. A pattern that selects no single
+functions and adds the Overcurrent comparator read from input register 53; every
+other field stays `None`. A pattern that selects no single
 resistor of the active channel, or that does not hold the gain relays one-hot,
 decodes to `None` there, and the matching strict getter raises
 `UnexpectedResponse`. Writes validate before any bus traffic. Both selectors are

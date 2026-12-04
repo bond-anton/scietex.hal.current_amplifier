@@ -23,6 +23,9 @@ GATEWAY_BUSY = 0x06
 GATEWAY_TARGET_FAILED = 0x0B
 """Modbus exception code 11: gateway target device failed to respond."""
 
+ILLEGAL_DATA_ADDRESS = 0x02
+"""Modbus exception code 2: the device does not implement the requested address."""
+
 
 class GatewayBusy(ModbusOperationError):
     """The gateway or the device behind it was busy.

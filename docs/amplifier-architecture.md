@@ -324,7 +324,7 @@ to a coil or register cannot be observed over the bus.
 
 | Quantity | Present on board | Reachable over Modbus |
 | --- | --- | --- |
-| Overcurrent (pre-amp `+/-5 V`) | signal may exist (comparator) | no - no ADC, no discrete-input function code, no input pin |
+| Overcurrent (pre-amp `+/-5 V`) | signal may exist (comparator) | yes since firmware `f895ca8` - input register 53 (FC04), live; older firmware answers exception 2 and the driver reports `None` |
 | Output overload / clipping | yes (analog behaviour) | no - no measurement path |
 | Bias level | external voltage | no - no readback, no level control |
 | Compensation level | external voltage | no - no readback, no level control |
@@ -334,13 +334,22 @@ to a coil or register cannot be observed over the bus.
 | Invert | absent | absent |
 | Voltage / current measurements | absent | absent |
 
-The Overcurrent comparator output may exist physically, but this firmware could
-not report it even if it does: there is no ADC, no discrete-input object (the
-implemented function codes are `0x01, 0x03, 0x04, 0x05, 0x06, 0x0F, 0x10`, with
-no `0x02`), and every pin is a relay output, SWD, or USART, with no MCU input
-allocated to the signal. `IndicationCapabilities(present=True, read=False)` is
-final. Whether the signal reaches a connector is hardware-documentation only and
-cannot affect the driver contract (§11).
+The Overcurrent comparator has a status path only in firmware `f895ca8` and
+later: input register 53 is a live, unlatched word that reads 1 while the
+comparator is active and 0 when it is clear. Earlier firmware has 53 input
+registers (0-52) and answers register 53 with Modbus exception 2 (illegal data
+address). The firmware version alone does not distinguish the builds, so the
+driver probes the register lazily on the first read: exception 2 marks it absent
+and later reads stay local and return `None`. A transport-level failure followed
+by a successful request clears that latch, because a device that was unreachable
+and is reachable again may have been reflashed; only the next read re-probes.
+Every other failure returns `None` without changing the latch, so a bus error
+cannot permanently disable the feature. The capability is
+advertised as `IndicationCapabilities(present=True, read=True)` regardless, and
+`AmplifierState.input_overcurrent` is `None` when the register is unavailable.
+Whether the signal reaches a connector remains hardware-documentation only and
+does not change the driver contract (§11). `output_overload` has no detector and
+stays `IndicationCapabilities()`.
 
 Bias and compensation come from a manual source or from an external DAC, selected
 together by relay 13. The MCU never drives the DAC — only `USART1` is
@@ -365,7 +374,7 @@ since a signal can exist without being readable.
 | `preamp.feedback_resistor` | `SelectableCapabilities` over `(1_000.0, 10_000.0, 100_000.0, 1_000_000.0, 10_000_000.0, 100_000_000.0, 1_000_000_000.0, 10_000_000_000.0)` | The single selectable pre-amp control; low-Z {1 kΩ … 1 MΩ}, high-Z {10 MΩ … 10 GΩ}. Implemented by `EBICModbusV1Amplifier`; a same-bank change is make-before-break and a cross-bank change keeps a feedback path engaged |
 | `preamp.max_output_v` | `5.0` | Static geometry: pre-amp clip point, where Overcurrent trips |
 | `preamp.range` | no longer a contract member | Derived: `min(preamp.max_output_v, amplifier_swing / G) / Rf` |
-| `input_overcurrent` | `IndicationCapabilities(present=True, read=False)` | Comparator exists on the board, unreachable over Modbus (§9) |
+| `input_overcurrent` | `IndicationCapabilities(present=True, read=True)` | Read from input register 53; `None` on firmware that answers exception 2 (§9) |
 | `output_overload` | `IndicationCapabilities()` | No detector: clipping is a rail behaviour, not a flag (§9) |
 | `bandwidth` | `BandwidthCapabilities()` (falsy) | Fixed by the analog design, value unknown, not selectable, not reportable |
 | `dc_bias.enabled` | `Access(read=True, write=True)` | Bias enable relay 4; readable and writable |
@@ -411,10 +420,11 @@ readable on this board anyway.
 
 ### State snapshot and derived quantities
 
-The raw `EBICModbusV1Preamp` returns an `AmplifierState` with every field `None`
-and an empty filter tuple. By the contract's own definition (`base/data.py`),
-`None` means "this driver cannot report the field" — not zero, not off — so this
-snapshot is correct for a board with no ADC and no status register.
+The raw `EBICModbusV1Preamp` returns an `AmplifierState` whose measured fields
+are all `None` and whose filter tuple is empty, plus `input_overcurrent` from
+input register 53 when the firmware implements it. By the contract's own
+definition (`base/data.py`), `None` means "this driver cannot report the field"
+— not zero, not off — so on firmware without register 53 the flag is `None`.
 
 The semantic `EBICModbusV1Amplifier` decodes the coil readback into that same
 snapshot: it fills `feedback_resistor_ohm`, `boost_gain`, `dc_bias_enabled` and
@@ -490,11 +500,12 @@ arguments, so they do not depend on a populated snapshot.
       the manual source (`DEFAULT_RELAY_LEVEL 1U`). `dc_bias.level` and
       `compensation.level` are permanently unsupported, not "not yet
       implemented"; the driver never writes relay 13 implicitly (§5, §9).
-- [x] Overcurrent: unobservable through this firmware. There is no ADC, no
-      discrete-input function code, and no MCU pin allocated to the signal, so
-      `IndicationCapabilities(present=True, read=False)` is final. Whether it
-      reaches a connector is hardware-documentation only and cannot affect the
-      driver contract (§9).
+- [x] Overcurrent: readable since firmware `f895ca8` through input register 53
+      (FC04), one live unlatched word, 1 = active. Older firmware answers
+      exception 2, which the lazy probe latches as "register absent" so
+      `AmplifierState.input_overcurrent` is `None` rather than a false clear; a
+      reconnect after a transport-level outage clears the latch and re-probes
+      once (§9). `output_overload` has no detector and stays absent.
 
 ### Resolved (board design)
 

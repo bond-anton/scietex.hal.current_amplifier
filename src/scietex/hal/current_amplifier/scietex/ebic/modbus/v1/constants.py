@@ -1,10 +1,10 @@
 """Wire constants for the EBIC v1.0 preamp Modbus RTU interface.
 
-The values transcribe the firmware in ``ebic_control`` at commit ``66d3b08``.
+The values transcribe the firmware in ``ebic_control`` at commit ``f895ca8``.
 Nothing is inferred beyond what that firmware implements: two writeable holding
-registers, two read-only holding registers, read-only input registers 0-52 and
-seventeen coils. The device exposes no ADC, DAC, measurement, status or unlock
-register.
+registers, two read-only holding registers, read-only input registers 0-53 and
+seventeen coils. Input register 53 reports the Overcurrent comparator; the
+device exposes no ADC, DAC, measurement or unlock register.
 
 Classes:
     BaudRate: Baud rates the firmware selects by index.
@@ -99,6 +99,9 @@ class INPUT_REGISTERS:
 
     RELAY_LEVEL_START = 36
     """First of seventeen registers mirroring relay levels 0 and 1."""
+
+    OVERCURRENT = 53
+    """Overcurrent comparator: 1 while active, 0 when clear."""
 
 
 class COILS:

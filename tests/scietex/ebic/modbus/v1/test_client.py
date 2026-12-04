@@ -31,7 +31,7 @@ from pymodbus.pdu.register_message import (
     WriteSingleRegisterRequest,
     WriteSingleRegisterResponse,
 )
-from scietex.hal.serial import ModbusSerialConnectionConfig
+from scietex.hal.serial import ModbusOperationError, ModbusSerialConnectionConfig
 
 try:
     from src.scietex.hal.current_amplifier.base import (
@@ -117,7 +117,9 @@ def _config() -> ModbusSerialConnectionConfig:
 class StubPreamp(EBICModbusV1Preamp):
     """Driver that records each request and returns the next canned response."""
 
-    def __init__(self, responses: tuple[ModbusPDU | None, ...] = ()) -> None:
+    def __init__(
+        self, responses: tuple[ModbusPDU | None | Exception, ...] = ()
+    ) -> None:
         super().__init__(_config())
         self.requests: list[ModbusPDU] = []
         self.responses = list(responses)
@@ -128,11 +130,14 @@ class StubPreamp(EBICModbusV1Preamp):
         no_response_expected: bool = False,
         raise_on_error: bool = True,
     ) -> ModbusPDU | None:
-        """Record the request and return the next canned response."""
+        """Record the request and return, or raise, the next canned response."""
         self.requests.append(request)
         if not self.responses:
             raise AssertionError("stub ran out of canned responses")
-        return self.responses.pop(0)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
 
 
 def _run(scenario, *responses) -> None:
@@ -195,7 +200,7 @@ def test_capabilities_declare_only_static_geometry():
         min_v=-10.0, max_v=10.0
     )
     assert capabilities.input_overcurrent == IndicationCapabilities(
-        present=True, read=False
+        present=True, read=True
     )
     assert capabilities.output_overload == IndicationCapabilities()
     assert capabilities.bandwidth == BandwidthCapabilities()
@@ -213,10 +218,11 @@ def test_capabilities_declare_only_static_geometry():
 
     async def scenario(driver) -> None:
         for name in _CAPABILITY_PROPERTIES + _WRITE_PROPERTIES:
-            assert getattr(driver, name) is False
-        assert await driver.read_data() == AmplifierState()
+            expected = name == "supports_input_overcurrent"
+            assert getattr(driver, name) is expected
+        assert await driver.read_data() == AmplifierState(input_overcurrent=False)
 
-    _run(scenario)
+    _run(scenario, ReadInputRegistersResponse(registers=[0]))
 
 
 def test_driver_geometry_yields_the_documented_full_scale_current():
@@ -234,14 +240,14 @@ def test_driver_geometry_yields_the_documented_full_scale_current():
     ) == pytest.approx(1e-6)
 
 
-def test_driver_declares_overcurrent_present_but_unobservable():
-    """The comparator exists on the board but has no Modbus read path."""
+def test_driver_declares_overcurrent_readable():
+    """The comparator is read from input register 53 on current firmware."""
     capabilities = EBICModbusV1Preamp.capabilities
     assert capabilities.input_overcurrent.present is True
-    assert capabilities.input_overcurrent.read is False
+    assert capabilities.input_overcurrent.read is True
 
     async def scenario(driver) -> None:
-        assert driver.supports_input_overcurrent is False
+        assert driver.supports_input_overcurrent is True
         assert driver.supports_output_overload is False
 
     _run(scenario)
@@ -266,16 +272,180 @@ def test_connect_does_not_touch_the_bus():
     _run(scenario)
 
 
-def test_read_data_returns_an_empty_snapshot():
-    """The firmware reports no amplifier value, so every field stays None."""
+def test_read_data_returns_the_comparator_flag():
+    """The snapshot carries the one status value the current firmware reports."""
 
     async def scenario(driver) -> None:
         state = await driver.read_data()
-        assert state == AmplifierState()
+        assert state == AmplifierState(input_overcurrent=False)
         assert state.filters == ()
-        assert driver.requests == []
+        request = driver.requests[0]
+        assert isinstance(request, ReadInputRegistersRequest)
+        assert request.address == INPUT_REGISTERS.OVERCURRENT
+        assert request.count == 1
+        assert request.dev_id == DEFAULT_SLAVE_ADDRESS
 
-    _run(scenario)
+    _run(scenario, ReadInputRegistersResponse(registers=[0]))
+
+
+# -- overcurrent -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(("register", "expected"), [(1, True), (0, False)])
+def test_read_input_overcurrent_decodes_the_register(register, expected):
+    """Register 53 reads active for 1 and clear for 0, without inversion."""
+
+    async def scenario(driver) -> None:
+        assert await driver.read_input_overcurrent() is expected
+        assert driver._input_overcurrent_supported is True
+
+        request = driver.requests[0]
+        assert isinstance(request, ReadInputRegistersRequest)
+        assert request.address == INPUT_REGISTERS.OVERCURRENT
+        assert request.count == 1
+
+    _run(scenario, ReadInputRegistersResponse(registers=[register]))
+
+
+def test_illegal_data_address_marks_the_register_absent_and_stops_reads():
+    """Old firmware answers register 53 with exception 2; later calls stay local."""
+
+    async def scenario(driver) -> None:
+        assert await driver.read_input_overcurrent() is None
+        assert driver._input_overcurrent_supported is False
+        assert len(driver.requests) == 1
+
+        assert await driver.read_input_overcurrent() is None
+        assert len(driver.requests) == 1
+
+    _run(
+        scenario,
+        ModbusOperationError("illegal data address", exception_code=2),
+    )
+
+
+def test_other_errors_do_not_disable_the_register():
+    """A transient bus failure must not permanently hide the comparator."""
+
+    async def scenario(driver) -> None:
+        assert await driver.read_input_overcurrent() is None
+        assert driver._input_overcurrent_supported is None
+        assert len(driver.requests) == 1
+
+        assert await driver.read_input_overcurrent() is True
+        assert driver._input_overcurrent_supported is True
+        assert len(driver.requests) == 2
+
+    _run(
+        scenario,
+        ModbusOperationError("link lost"),
+        ReadInputRegistersResponse(registers=[1]),
+    )
+
+
+@pytest.mark.parametrize("failure_code", [None, 11])
+def test_success_after_a_transport_failure_probes_the_register_again(failure_code):
+    """A device that answers again after an outage gets one fresh probe."""
+
+    async def scenario(driver) -> None:
+        # Old firmware latches the register absent.
+        assert await driver.read_input_overcurrent() is None
+        assert driver._input_overcurrent_supported is False
+        assert len(driver.requests) == 1
+
+        # The link drops, then the next request succeeds: re-establishment.
+        with pytest.raises(ModbusOperationError):
+            await driver.read_relays()
+        assert driver._transport_lost is True
+        assert await driver.read_relays() == (False,) * RELAY_COUNT
+        assert driver._input_overcurrent_supported is None
+
+        # The next comparator read probes again and returns the live value.
+        assert await driver.read_input_overcurrent() is True
+        assert driver._input_overcurrent_supported is True
+        assert len(driver.requests) == 4
+        probe = driver.requests[-1]
+        assert isinstance(probe, ReadInputRegistersRequest)
+        assert probe.address == INPUT_REGISTERS.OVERCURRENT
+
+    _run(
+        scenario,
+        ModbusOperationError("illegal data address", exception_code=2),
+        ModbusOperationError("link lost", exception_code=failure_code),
+        ReadCoilsResponse(bits=[False] * RELAY_COUNT),
+        ReadInputRegistersResponse(registers=[1]),
+    )
+
+
+def test_success_without_a_transport_failure_keeps_the_latch():
+    """An ordinary successful read does not re-arm the probe."""
+
+    async def scenario(driver) -> None:
+        assert await driver.read_input_overcurrent() is None
+        assert await driver.read_relays() == (False,) * RELAY_COUNT
+        assert driver._input_overcurrent_supported is False
+
+        assert await driver.read_input_overcurrent() is None
+        assert len(driver.requests) == 2
+
+    _run(
+        scenario,
+        ModbusOperationError("illegal data address", exception_code=2),
+        ReadCoilsResponse(bits=[False] * RELAY_COUNT),
+    )
+
+
+def test_reestablishment_probes_once_not_on_every_later_success():
+    """One outage re-arms the probe once, not once per successful request."""
+
+    async def scenario(driver) -> None:
+        # Latch on old firmware, then lose and regain the link.
+        assert await driver.read_input_overcurrent() is None
+        with pytest.raises(ModbusOperationError):
+            await driver.read_relays()
+        assert await driver.read_relays() == (False,) * RELAY_COUNT
+        assert await driver.read_relays() == (False,) * RELAY_COUNT
+
+        # The next probe fires once and old firmware latches it again.
+        assert await driver.read_input_overcurrent() is None
+        assert len(driver.requests) == 5
+
+        # A later success, with no failure in between, must not re-arm it.
+        assert await driver.read_relays() == (False,) * RELAY_COUNT
+        assert await driver.read_input_overcurrent() is None
+        assert len(driver.requests) == 6
+
+        probes = [
+            request
+            for request in driver.requests
+            if isinstance(request, ReadInputRegistersRequest)
+        ]
+        assert len(probes) == 2
+
+    _run(
+        scenario,
+        ModbusOperationError("illegal data address", exception_code=2),
+        ModbusOperationError("link lost"),
+        ReadCoilsResponse(bits=[False] * RELAY_COUNT),
+        ReadCoilsResponse(bits=[False] * RELAY_COUNT),
+        ModbusOperationError("illegal data address", exception_code=2),
+        ReadCoilsResponse(bits=[False] * RELAY_COUNT),
+    )
+
+
+def test_read_data_reports_none_when_the_register_is_absent():
+    """The snapshot keeps measuring the coils when register 53 is missing."""
+
+    async def scenario(driver) -> None:
+        state = await driver.read_data()
+
+        assert state == AmplifierState()
+        assert driver._input_overcurrent_supported is False
+
+    _run(
+        scenario,
+        ModbusOperationError("illegal data address", exception_code=2),
+    )
 
 
 # -- relays ----------------------------------------------------------------
