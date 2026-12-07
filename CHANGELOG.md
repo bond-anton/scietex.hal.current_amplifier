@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
+### Added
+
+- `CalibrationDefaults` and `CurrentAmplifierCapabilities.calibration` carry the
+  nine board-specific calibration constants (summing-node offsets, amplifier
+  input currents, and the compensation/bias node transfer) so a driver declares
+  them once instead of a caller hardcoding them. The EBIC v1.0 semantic driver
+  publishes the post-STM32-swap re-baseline of 2026-12-03, with
+  `node_gain_comp = 1.985` following `k_v = 2.455`.
+- The EBIC v1.0 semantic capability object now declares the five verbs the
+  board cannot perform explicitly as unsupported rather than leaving them to
+  the group defaults. The declaration is behaviourally unchanged.
+
 ## [0.7.1] - 2026-12-04
 
 ### Fixed

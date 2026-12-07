@@ -57,11 +57,14 @@ from scietex.hal.serial import (
 from .....base import (
     Access,
     AmplifierState,
+    BandwidthCapabilities,
     BoostCapabilities,
+    CalibrationDefaults,
     CompensationCapabilities,
     CurrentAmplifierCapabilities,
     CurrentAmplifierProtocol,
     DcBiasCapabilities,
+    FilterCapabilities,
     IndicationCapabilities,
     OutputVoltageCapabilities,
     PreampCapabilities,
@@ -201,13 +204,20 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
     Attributes:
         capabilities: The selectable controls the relay map fixes, including
             the shared bias and compensation source, plus the board's static
-            output range and readable Overcurrent comparator.
+            output range, readable Overcurrent comparator and calibration
+            constants.
         relays: The relay transport every operation is forwarded to.
         relay_settle_s: The delay inserted after a make write before the writes
             that depend on it, in seconds.
     """
 
     capabilities: ClassVar[CurrentAmplifierCapabilities] = CurrentAmplifierCapabilities(
+        # The five verbs this board cannot perform are declared empty rather
+        # than left to the implicit default, so the whole surface reads here.
+        invert_output=Access(),
+        bandwidth=BandwidthCapabilities(),
+        filters=FilterCapabilities(),
+        output_overload=IndicationCapabilities(),
         preamp=PreampCapabilities(
             feedback_resistor=SelectableCapabilities(
                 access=Access(read=True, write=True),
@@ -232,6 +242,20 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
             options=(BiasCompensationSource.MANUAL, BiasCompensationSource.DAC),
         ),
         input_overcurrent=IndicationCapabilities(present=True, read=True),
+        # Post-STM32-swap bench re-baseline of 2026-12-03. node_gain_comp
+        # follows k_v = 2.455 (1.985 = 5.03 / 2.455); the pre-swap 2.012 came
+        # from the nominal k_v = 2.5 and is wrong for the shipped board.
+        calibration=CalibrationDefaults(
+            du_low_z=0.002066,
+            du_high_z=0.001970,
+            i_amp_low_z=-1.391e-9,
+            i_amp_high_z=-2.44e-12,
+            node_gain_comp=1.985,
+            node_gain_bias=0.0,
+            bias_dac_scale=2.0,
+            v_null_comp=2.454,
+            v_null_bias=2.454,
+        ),
     )
 
     relays: RelayAccess

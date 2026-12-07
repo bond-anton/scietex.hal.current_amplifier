@@ -16,6 +16,7 @@ import pytest
 try:
     from src.scietex.hal.current_amplifier.base import (
         Access,
+        CalibrationDefaults,
         CurrentAmplifierProtocol,
         FilterSetting,
         FilterType,
@@ -43,6 +44,7 @@ try:
 except ModuleNotFoundError:
     from scietex.hal.current_amplifier.base import (
         Access,
+        CalibrationDefaults,
         CurrentAmplifierProtocol,
         FilterSetting,
         FilterType,
@@ -890,6 +892,46 @@ async def test_capability_surface_matches_the_relay_map():
     assert not capabilities.filters.cutoff
     assert not capabilities.output_overload
     assert not capabilities.invert_output
+
+    # The five verbs this board cannot perform stay non-writable: the capability
+    # groups behind set-inverted, set-filter, set-bandwidth, set-dc-bias-level
+    # and set-input-compensation-level never gain write access.
+    unwritable = {
+        "set-inverted": capabilities.invert_output,
+        "set-filter": capabilities.filters.enabled,
+        "set-bandwidth": capabilities.bandwidth.access,
+        "set-dc-bias-level": capabilities.dc_bias.level,
+        "set-input-compensation-level": capabilities.input_compensation.level,
+    }
+    assert all(access == Access() for access in unwritable.values())
+    assert capabilities.filters.cutoff == Access()
+
+    # The groups the relay map implements stay writable. Five are gated by an
+    # access; the sixth verb, set-booster-source, is driver-specific and has no
+    # capability group of its own, so only its presence on the class is checked.
+    writable = {
+        "select-feedback-resistor": capabilities.preamp.feedback_resistor.access,
+        "set-boost-gain": capabilities.boost.gain.access,
+        "set-dc-bias": capabilities.dc_bias.enabled,
+        "set-input-compensation": capabilities.input_compensation.enabled,
+        "set-bias-compensation-source": capabilities.bias_compensation_source.access,
+    }
+    assert all(access == Access(read=True, write=True) for access in writable.values())
+    assert "set_booster_source" in vars(EBICModbusV1Amplifier)
+
+    calibration = capabilities.calibration
+    assert calibration is not None
+    assert calibration == CalibrationDefaults(
+        du_low_z=0.002066,
+        du_high_z=0.001970,
+        i_amp_low_z=-1.391e-9,
+        i_amp_high_z=-2.44e-12,
+        node_gain_comp=1.985,
+        node_gain_bias=0.0,
+        bias_dac_scale=2.0,
+        v_null_comp=2.454,
+        v_null_bias=2.454,
+    )
 
     fake = FakeRelayAccess()
     driver = _driver(fake)

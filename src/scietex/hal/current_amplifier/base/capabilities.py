@@ -33,6 +33,7 @@ Classes:
     Access: Whether a setting can be read and whether it can be written.
     SelectableCapabilities: An access plus the values it accepts.
     BandwidthCapabilities: A bandwidth domain and whether it is selectable.
+    CalibrationDefaults: The board-specific calibration constants.
     PreampCapabilities: Preamp feedback-resistor selection and clip geometry.
     BoostCapabilities: Boost stage gain selection.
     OutputVoltageCapabilities: Static output voltage swing limits.
@@ -181,6 +182,49 @@ class BandwidthCapabilities:
     def __bool__(self) -> bool:
         """Return whether the bandwidth is selectable in either direction."""
         return bool(self.access)
+
+
+@dataclass(frozen=True, slots=True)
+class CalibrationDefaults:
+    """
+    The board-specific calibration constants of an amplifier.
+
+    The constants describe fixed analog properties of one board: the
+    summing-node offset and input current of each preamp channel, and the
+    transfer from a DAC's realized volts onto the compensation and bias nodes.
+    They are measurements, not settings, so they live in the capability set
+    beside the other static geometry.
+
+    Attributes:
+        du_low_z: Summing-node offset of the low-Z preamp channel, in V.
+        du_high_z: Summing-node offset of the high-Z preamp channel, in V.
+        i_amp_low_z: The amplifier's own input current on the low-Z channel, in A.
+        i_amp_high_z: The amplifier's own input current on the high-Z channel, in A.
+        node_gain_comp: Compensation-node volts per DAC output volt, in V/V.
+        node_gain_bias: Residual mismatch of the two bias paths, in V/V.
+        bias_dac_scale: Volts across the sample per bias-channel DAC volt, in V/V.
+        v_null_comp: Compensation-node voltage at zero DAC output, in V.
+        v_null_bias: Bias-node voltage at zero DAC output, in V.
+    """
+
+    # Summing-node offset of the low-Z preamp channel, in V.
+    du_low_z: float
+    # Summing-node offset of the high-Z preamp channel, in V.
+    du_high_z: float
+    # The amplifier's own input current on the low-Z channel, in A.
+    i_amp_low_z: float
+    # The amplifier's own input current on the high-Z channel, in A.
+    i_amp_high_z: float
+    # Compensation-node volts per DAC output volt, in V/V.
+    node_gain_comp: float
+    # Residual mismatch of the two bias paths, in V/V.
+    node_gain_bias: float
+    # Volts across the sample per bias-channel DAC volt, in V/V.
+    bias_dac_scale: float
+    # Compensation-node voltage at zero DAC output, in V.
+    v_null_comp: float
+    # Bias-node voltage at zero DAC output, in V.
+    v_null_bias: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -465,6 +509,8 @@ class CurrentAmplifierCapabilities:
             Shared source selector for DC bias and input compensation; the
             options are the accepted source values.
         invert_output (Access): Whether the output polarity can be read and set.
+        calibration (CalibrationDefaults | None): The board-specific calibration
+            constants, or ``None`` when the driver declares none.
     """
 
     preamp: PreampCapabilities = field(default_factory=PreampCapabilities)
@@ -490,6 +536,7 @@ class CurrentAmplifierCapabilities:
         default_factory=SelectableCapabilities
     )
     invert_output: Access = field(default_factory=Access)
+    calibration: CalibrationDefaults | None = None
 
     def total_transconductance(
         self, feedback_resistor_ohm: float, boost_gain: float = 1.0

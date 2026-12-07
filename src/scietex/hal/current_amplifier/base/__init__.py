@@ -12,6 +12,7 @@ Classes:
     BiasCompensationSource: The source a device selects for DC bias and input
         compensation.
     BoostCapabilities: Boost stage gain selection.
+    CalibrationDefaults: The board-specific calibration constants.
     CompensationCapabilities: Input-capacitance compensation surface.
     CurrentAmplifierCapabilities: The complete capability set for one amplifier.
     CurrentAmplifierProtocol: The contract every current amplifier driver
@@ -39,6 +40,7 @@ from .capabilities import (
     BandwidthCapabilities,
     BiasCompensationSource,
     BoostCapabilities,
+    CalibrationDefaults,
     CompensationCapabilities,
     CurrentAmplifierCapabilities,
     DcBiasCapabilities,
@@ -59,6 +61,7 @@ __all__ = [
     "BandwidthCapabilities",
     "BiasCompensationSource",
     "BoostCapabilities",
+    "CalibrationDefaults",
     "CompensationCapabilities",
     "CurrentAmplifierCapabilities",
     "CurrentAmplifierProtocol",
