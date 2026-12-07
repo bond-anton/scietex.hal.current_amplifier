@@ -26,6 +26,7 @@ Classes:
     PreampCapabilities: Preamp feedback-resistor selection and clip geometry.
     RegisterMapIncomplete: A register needed by the operation is not mapped.
     SelectableCapabilities: An access plus the values it accepts.
+    TransferNominal: The nominal transfer-line inputs of the analog chain.
     UnexpectedResponse: A response cannot belong to the register it answers.
 
 Modules:
@@ -50,6 +51,7 @@ from .capabilities import (
     OutputVoltageCapabilities,
     PreampCapabilities,
     SelectableCapabilities,
+    TransferNominal,
 )
 from .data import AmplifierState, FilterSetting
 from .errors import RegisterMapIncomplete, UnexpectedResponse
@@ -74,5 +76,6 @@ __all__ = [
     "PreampCapabilities",
     "RegisterMapIncomplete",
     "SelectableCapabilities",
+    "TransferNominal",
     "UnexpectedResponse",
 ]

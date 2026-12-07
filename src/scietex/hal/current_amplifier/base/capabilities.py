@@ -42,6 +42,7 @@ Classes:
     IndicationCapabilities: A status signal and whether it is readable.
     CompensationCapabilities: Input-capacitance compensation surface.
     CurrentAmplifierCapabilities: The complete capability set for one amplifier.
+    TransferNominal: The nominal transfer-line inputs of the analog chain.
 """
 
 from dataclasses import dataclass, field
@@ -225,6 +226,27 @@ class CalibrationDefaults:
     v_null_comp: float
     # Bias-node voltage at zero DAC output, in V.
     v_null_bias: float
+
+
+@dataclass(frozen=True, slots=True)
+class TransferNominal:
+    """
+    Nominal transfer-line inputs declared by the driver.
+
+    They are design values of the analog chain, not measurements of one board,
+    so a caller derives a factory line from them instead of trusting a
+    per-board number that does not exist yet.
+
+    Attributes:
+        output_stage_gain: Gain of the amplifier's output stage, in V/V.
+        output_offset_v: Output-stage offset in V, or ``None`` when not
+            characterised.
+    """
+
+    # Gain of the amplifier's output stage, in V/V.
+    output_stage_gain: float
+    # Output-stage offset in V, or None when not characterised.
+    output_offset_v: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -511,6 +533,8 @@ class CurrentAmplifierCapabilities:
         invert_output (Access): Whether the output polarity can be read and set.
         calibration (CalibrationDefaults | None): The board-specific calibration
             constants, or ``None`` when the driver declares none.
+        transfer_nominal (TransferNominal | None): The nominal transfer-line
+            inputs, or ``None`` when the driver declares none.
     """
 
     preamp: PreampCapabilities = field(default_factory=PreampCapabilities)
@@ -537,6 +561,7 @@ class CurrentAmplifierCapabilities:
     )
     invert_output: Access = field(default_factory=Access)
     calibration: CalibrationDefaults | None = None
+    transfer_nominal: TransferNominal | None = None
 
     def total_transconductance(
         self, feedback_resistor_ohm: float, boost_gain: float = 1.0

@@ -69,6 +69,7 @@ from .....base import (
     OutputVoltageCapabilities,
     PreampCapabilities,
     SelectableCapabilities,
+    TransferNominal,
     UnexpectedResponse,
 )
 from .client import EBICModbusV1Preamp
@@ -204,8 +205,8 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
     Attributes:
         capabilities: The selectable controls the relay map fixes, including
             the shared bias and compensation source, plus the board's static
-            output range, readable Overcurrent comparator and calibration
-            constants.
+            output range, readable Overcurrent comparator, calibration
+            constants and nominal transfer-line inputs.
         relays: The relay transport every operation is forwarded to.
         relay_settle_s: The delay inserted after a make write before the writes
             that depend on it, in seconds.
@@ -255,6 +256,13 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
             bias_dac_scale=2.0,
             v_null_comp=2.454,
             v_null_bias=2.454,
+        ),
+        # Same 2026-12-03 re-baseline as node_gain_comp (1.985 = 5.03 / 2.455):
+        # 2.455 is a design nominal for the output stage, not a per-board
+        # measurement, and the output offset is not characterised yet.
+        transfer_nominal=TransferNominal(
+            output_stage_gain=2.455,
+            output_offset_v=None,
         ),
     )
 

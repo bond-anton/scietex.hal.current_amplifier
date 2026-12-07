@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-07
+
+### Added
+
+- `TransferNominal` and `CurrentAmplifierCapabilities.transfer_nominal` declare
+  the inputs a factory transfer line is derived from: the output-stage gain and
+  the output-stage offset, the latter `None` while it is not characterised. The
+  EBIC v1.0 semantic driver declares `output_stage_gain = 2.455` from the
+  2026-12-03 bench re-baseline, consistent with
+  `node_gain_comp = 1.985 = 5.03 / 2.455`. Drivers that declare no group resolve
+  no nominal line.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

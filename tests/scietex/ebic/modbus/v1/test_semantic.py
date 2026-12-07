@@ -24,6 +24,7 @@ try:
     )
     from src.scietex.hal.current_amplifier.scietex.ebic.modbus.v1 import (
         EBICModbusV1Amplifier,
+        EBICModbusV1Preamp,
         RelayTransitionError,
     )
     from src.scietex.hal.current_amplifier.scietex.ebic.modbus.v1.relaymap import (
@@ -52,6 +53,7 @@ except ModuleNotFoundError:
     )
     from scietex.hal.current_amplifier.scietex.ebic.modbus.v1 import (
         EBICModbusV1Amplifier,
+        EBICModbusV1Preamp,
         RelayTransitionError,
     )
     from scietex.hal.current_amplifier.scietex.ebic.modbus.v1.relaymap import (
@@ -932,6 +934,14 @@ async def test_capability_surface_matches_the_relay_map():
         v_null_comp=2.454,
         v_null_bias=2.454,
     )
+
+    nominal = capabilities.transfer_nominal
+    assert nominal is not None
+    assert nominal.output_stage_gain == 2.455
+    assert nominal.output_offset_v is None
+
+    # A driver that does not declare the group resolves no nominal line.
+    assert EBICModbusV1Preamp.capabilities.transfer_nominal is None
 
     fake = FakeRelayAccess()
     driver = _driver(fake)
