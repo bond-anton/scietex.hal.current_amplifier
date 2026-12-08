@@ -391,7 +391,7 @@ since a signal can exist without being readable.
 | `input_compensation.level` | `Access()` (both `False`) | Absent: external voltage, no readback, no level control |
 | `bias_compensation_source` | `SelectableCapabilities(access=Access(read=True, write=True), options=(BiasCompensationSource.MANUAL, BiasCompensationSource.DAC))` | The shared source relay 13 drives for bias and compensation; `MANUAL` is the power-on state |
 | `filters` | `FilterCapabilities()` | Absent: no filter relays, fixed filtering |
-| `invert_output` | `Access()` (both `False`) | Absent: no invert relay |
+| `invert_output` | `InversionCapabilities(fixed=1)` | Polarity wired at `+1` by the signal path: neither readable nor writable, and the `fixed` declaration is what keeps the group truthy |
 | `calibration` | `CalibrationDefaults(banks=_PREAMP_BANKS, node_gain_comp=2.0, node_gain_bias=2.0, bias_dac_scale=2.0, v_null_comp=2.5, v_null_bias=2.5)` | Driver-declared factory constants: the bank grouping (`PreampBank`: name, `rf_ohms`, `du_v`, `i_amp_a`) and the five scalars; an empty `banks` tuple is the unmeasured state, `None` when a driver declares none |
 
 ### Derived input-current range
@@ -528,7 +528,9 @@ arguments, so they do not depend on a populated snapshot.
       bias and compensation summed on its reference, so the two inversions cancel
       and the overall stage is non-inverting with respect to `Iin`; the summing
       node `Vp` falls as the current rises while the output `V_out` rises.
-      `Vbias` cancels. The derivation is in §6.
+      `Vbias` cancels. The polarity is fixed at `+1` by the signal path, not
+      absent: `InversionCapabilities(fixed=1)` declares the wiring, and the group
+      stays truthy without being readable or writable. The derivation is in §6.
 
 ### Settled by policy
 
