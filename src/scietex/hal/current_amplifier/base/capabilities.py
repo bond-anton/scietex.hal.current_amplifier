@@ -296,10 +296,12 @@ class CalibrationDefaults:
         v_null_comp (float): Compensation-node voltage at zero DAC output, in V.
         v_null_bias (float): Bias-node voltage at zero DAC output, in V.
         v_diff_linear_v (float | None): Half-width of the instrumentation
-            amplifier's linear differential window, in V. Back-to-back diode
-            pairs across its two inputs conduct beyond this magnitude, so the
-            output stops tracking the input. ``None`` when the driver does not
-            declare it.
+            amplifier's linear differential window, in V. This is the linear
+            half-width, not the diode conduction threshold: the transfer stops
+            tracking the input at the knee, before the back-to-back diode pairs
+            across its inputs fully conduct, so it is deliberately declared
+            below the measured conduction point. ``None`` when the driver does
+            not declare it.
     """
 
     banks: tuple[PreampBank, ...]
@@ -309,8 +311,11 @@ class CalibrationDefaults:
     v_null_comp: float
     v_null_bias: float
     #: Half-width of the instrumentation amplifier's linear differential
-    #: window, in V.  Back-to-back diode pairs across its two inputs conduct
-    #: beyond this magnitude.  ``None`` when the driver does not declare it.
+    #: window, in V.  This is the linear half-width, not the diode conduction
+    #: threshold: the transfer stops tracking the input at the knee, before the
+    #: back-to-back diode pairs fully conduct, so it is deliberately declared
+    #: below the measured conduction point.  ``None`` when the driver does not
+    #: declare it.
     v_diff_linear_v: float | None = None
 
     def __post_init__(self) -> None:
