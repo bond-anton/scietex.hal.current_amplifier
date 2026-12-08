@@ -16,6 +16,7 @@ try:
         FilterCapabilities,
         FilterType,
         IndicationCapabilities,
+        InversionCapabilities,
         OutputVoltageCapabilities,
         PreampCapabilities,
         SelectableCapabilities,
@@ -32,6 +33,7 @@ except ModuleNotFoundError:
         FilterCapabilities,
         FilterType,
         IndicationCapabilities,
+        InversionCapabilities,
         OutputVoltageCapabilities,
         PreampCapabilities,
         SelectableCapabilities,
@@ -68,7 +70,7 @@ def test_defaults_advertise_nothing():
     assert capabilities.input_compensation.level == Access(False, False)
     assert capabilities.bias_compensation_source.access == Access(False, False)
     assert capabilities.bias_compensation_source.options == ()
-    assert capabilities.invert_output == Access(False, False)
+    assert capabilities.invert_output == InversionCapabilities()
     assert capabilities.bandwidth.options == ()
     assert capabilities.filters.types == ()
     assert bool(capabilities.bias_compensation_source) is False
@@ -114,6 +116,31 @@ def test_access_bool_reflects_either_direction(access, expected):
     assert bool(access) is expected
 
 
+@pytest.mark.parametrize(
+    ("inversion", "expected"),
+    [
+        (InversionCapabilities(), False),
+        (InversionCapabilities(fixed=1), True),
+        (InversionCapabilities(read=True), True),
+    ],
+    ids=["unsupported", "fixed", "readable"],
+)
+def test_inversion_bool_tracks_access_or_fixed_polarity(inversion, expected):
+    """A fixed polarity is supported even when it cannot be read or written."""
+    assert bool(inversion) is expected
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"fixed": 1, "read": True}, {"fixed": 1, "write": True}],
+    ids=["readable", "writable"],
+)
+def test_inversion_rejects_fixed_with_an_access_bit(kwargs):
+    """A polarity cannot be both fixed and switchable."""
+    with pytest.raises(ValueError, match="fixed"):
+        InversionCapabilities(**kwargs)
+
+
 def test_selectable_capabilities_bool_tracks_access_not_options():
     """A selectable setting is supported even when its domain is not enumerated."""
     assert bool(SelectableCapabilities()) is False
@@ -134,6 +161,7 @@ def test_selectable_capabilities_preserve_options():
     "instance",
     [
         Access(read=True, write=True),
+        InversionCapabilities(write=True),
         SelectableCapabilities(access=Access(read=True), options=(1.0, 2.0)),
         BandwidthCapabilities(access=Access(read=True, write=True), options=(1e3, 1e4)),
         PreampCapabilities(),
@@ -147,6 +175,7 @@ def test_selectable_capabilities_preserve_options():
     ],
     ids=[
         "access",
+        "inversion",
         "selectable",
         "bandwidth",
         "preamp",

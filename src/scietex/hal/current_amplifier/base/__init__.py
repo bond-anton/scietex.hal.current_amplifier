@@ -22,6 +22,7 @@ Classes:
     FilterSetting: One filter in the amplifier's signal path.
     FilterType: The filter responses an amplifier can apply.
     IndicationCapabilities: A status signal and whether it is readable.
+    InversionCapabilities: An access plus the inversion applied by default.
     OutputVoltageCapabilities: Static output voltage swing limits.
     PreampCapabilities: Preamp feedback-resistor selection and clip geometry.
     RegisterMapIncomplete: A register needed by the operation is not mapped.
@@ -48,6 +49,7 @@ from .capabilities import (
     FilterCapabilities,
     FilterType,
     IndicationCapabilities,
+    InversionCapabilities,
     OutputVoltageCapabilities,
     PreampCapabilities,
     SelectableCapabilities,
@@ -72,6 +74,7 @@ __all__ = [
     "FilterSetting",
     "FilterType",
     "IndicationCapabilities",
+    "InversionCapabilities",
     "OutputVoltageCapabilities",
     "PreampCapabilities",
     "RegisterMapIncomplete",

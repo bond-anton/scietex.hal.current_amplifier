@@ -66,6 +66,7 @@ from .....base import (
     DcBiasCapabilities,
     FilterCapabilities,
     IndicationCapabilities,
+    InversionCapabilities,
     OutputVoltageCapabilities,
     PreampCapabilities,
     SelectableCapabilities,
@@ -206,16 +207,20 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
         capabilities: The selectable controls the relay map fixes, including
             the shared bias and compensation source, plus the board's static
             output range, readable Overcurrent comparator, calibration
-            constants and nominal transfer-line inputs.
+            constants and nominal transfer-line inputs. The output polarity is
+            declared fixed at ``+1`` because the signal path wires it, not a
+            relay.
         relays: The relay transport every operation is forwarded to.
         relay_settle_s: The delay inserted after a make write before the writes
             that depend on it, in seconds.
     """
 
     capabilities: ClassVar[CurrentAmplifierCapabilities] = CurrentAmplifierCapabilities(
-        # The five verbs this board cannot perform are declared empty rather
-        # than left to the implicit default, so the whole surface reads here.
-        invert_output=Access(),
+        # The board has no inversion relay: the signal path fixes the polarity
+        # at +1, so the group is declared fixed rather than empty. The other
+        # four verbs this board cannot perform are declared empty rather than
+        # left to the implicit default, so the whole surface reads here.
+        invert_output=InversionCapabilities(fixed=1),
         bandwidth=BandwidthCapabilities(),
         filters=FilterCapabilities(),
         output_overload=IndicationCapabilities(),

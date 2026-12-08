@@ -31,6 +31,7 @@ Classes:
     BiasCompensationSource: The source a device selects for DC bias and input
         compensation.
     Access: Whether a setting can be read and whether it can be written.
+    InversionCapabilities: An access plus the inversion applied by default.
     SelectableCapabilities: An access plus the values it accepts.
     BandwidthCapabilities: A bandwidth domain and whether it is selectable.
     CalibrationDefaults: The board-specific calibration constants.
@@ -91,6 +92,57 @@ class Access:
     def __bool__(self) -> bool:
         """Return whether the setting is supported in either direction."""
         return self.read or self.write
+
+
+@dataclass(frozen=True, slots=True)
+class InversionCapabilities(Access):
+    """
+    An access plus the polarity the board is wired or set to apply.
+
+    A board that can invert its output but cannot read the relay state back
+    still has a polarity, so the default names it instead of leaving the value
+    unknown. A board whose polarity is fixed wiring declares ``fixed``: the
+    inversion exists, it just cannot be read or switched, so the group stays
+    truthy and only the access bits are absent.
+
+    Attributes:
+        default (int): Polarity the device applies at power-on or reset: ``1``
+            for a non-inverted output, ``-1`` for an inverted one. It is a
+            design fact, not evidence of the current polarity, which is the
+            ``inverted`` field of the state snapshot. It is never assumed to be
+            ``1`` when the driver knows otherwise.
+        fixed (int | None): Polarity of a board whose inversion can neither be
+            read nor written, or ``None`` when the polarity is switchable or
+            the driver does not know it. This is the declaration for hardware
+            that cannot report; the state snapshot's ``inverted`` stays
+            ``None`` for such a board because the constant is not a reading.
+    """
+
+    default: int = 1
+    fixed: int | None = None
+
+    def __bool__(self) -> bool:
+        """Return whether the inversion is switchable or fixed."""
+        return self.read or self.write or self.fixed is not None
+
+    def __post_init__(self) -> None:
+        """Reject a fixed polarity that contradicts the switchable surface."""
+        fixed = self.fixed
+        if fixed is None:
+            return
+        if self.read or self.write:
+            raise ValueError(
+                "fixed describes a polarity the device cannot report; declare "
+                "it only when inversion is neither readable nor writable, got "
+                f"read={self.read}, write={self.write}"
+            )
+        if fixed not in (1, -1):
+            raise ValueError(f"fixed must be 1 or -1, got {fixed!r}")
+        if fixed != self.default:
+            raise ValueError(
+                "fixed and default name the power-on polarity and must agree, "
+                f"got {fixed!r} and {self.default!r}"
+            )
 
 
 T = TypeVar("T")
@@ -530,7 +582,9 @@ class CurrentAmplifierCapabilities:
         bias_compensation_source (SelectableCapabilities[BiasCompensationSource]):
             Shared source selector for DC bias and input compensation; the
             options are the accepted source values.
-        invert_output (Access): Whether the output polarity can be read and set.
+        invert_output (InversionCapabilities): Whether the output polarity can
+            be read and set, plus the polarity applied by default and any fixed
+            wiring.
         calibration (CalibrationDefaults | None): The board-specific calibration
             constants, or ``None`` when the driver declares none.
         transfer_nominal (TransferNominal | None): The nominal transfer-line
@@ -559,7 +613,7 @@ class CurrentAmplifierCapabilities:
     bias_compensation_source: SelectableCapabilities[BiasCompensationSource] = field(
         default_factory=SelectableCapabilities
     )
-    invert_output: Access = field(default_factory=Access)
+    invert_output: InversionCapabilities = field(default_factory=InversionCapabilities)
     calibration: CalibrationDefaults | None = None
     transfer_nominal: TransferNominal | None = None
 

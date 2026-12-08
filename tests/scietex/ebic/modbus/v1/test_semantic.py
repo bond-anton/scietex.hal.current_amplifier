@@ -20,11 +20,14 @@ try:
         CurrentAmplifierProtocol,
         FilterSetting,
         FilterType,
+        InversionCapabilities,
         UnexpectedResponse,
     )
     from src.scietex.hal.current_amplifier.scietex.ebic.modbus.v1 import (
         EBICModbusV1Amplifier,
         EBICModbusV1Preamp,
+        EBICModbusV1PreampTcp,
+        EBICModbusV1TcpAmplifier,
         RelayTransitionError,
     )
     from src.scietex.hal.current_amplifier.scietex.ebic.modbus.v1.relaymap import (
@@ -49,11 +52,14 @@ except ModuleNotFoundError:
         CurrentAmplifierProtocol,
         FilterSetting,
         FilterType,
+        InversionCapabilities,
         UnexpectedResponse,
     )
     from scietex.hal.current_amplifier.scietex.ebic.modbus.v1 import (
         EBICModbusV1Amplifier,
         EBICModbusV1Preamp,
+        EBICModbusV1PreampTcp,
+        EBICModbusV1TcpAmplifier,
         RelayTransitionError,
     )
     from scietex.hal.current_amplifier.scietex.ebic.modbus.v1.relaymap import (
@@ -893,11 +899,12 @@ async def test_capability_surface_matches_the_relay_map():
     assert not capabilities.filters.enabled
     assert not capabilities.filters.cutoff
     assert not capabilities.output_overload
-    assert not capabilities.invert_output
+    assert capabilities.invert_output == InversionCapabilities(fixed=1)
 
     # The five verbs this board cannot perform stay non-writable: the capability
     # groups behind set-inverted, set-filter, set-bandwidth, set-dc-bias-level
-    # and set-input-compensation-level never gain write access.
+    # and set-input-compensation-level never gain write access. Inversion is
+    # fixed polarity rather than an access, so only its write bit is absent.
     unwritable = {
         "set-inverted": capabilities.invert_output,
         "set-filter": capabilities.filters.enabled,
@@ -905,7 +912,7 @@ async def test_capability_surface_matches_the_relay_map():
         "set-dc-bias-level": capabilities.dc_bias.level,
         "set-input-compensation-level": capabilities.input_compensation.level,
     }
-    assert all(access == Access() for access in unwritable.values())
+    assert all(not capability.write for capability in unwritable.values())
     assert capabilities.filters.cutoff == Access()
 
     # The groups the relay map implements stay writable. Five are gated by an
@@ -953,6 +960,7 @@ async def test_capability_surface_matches_the_relay_map():
         "supports_dc_bias",
         "supports_input_overcurrent",
         "supports_input_compensation",
+        "supports_invert_output",
         "can_select_preamp",
         "can_set_boost",
         "can_set_dc_bias",
@@ -963,12 +971,40 @@ async def test_capability_surface_matches_the_relay_map():
         "supports_bandwidth",
         "supports_filters",
         "supports_output_overload",
-        "supports_invert_output",
         "can_set_bandwidth",
         "can_set_filter",
         "can_set_invert_output",
     ):
         assert getattr(driver, name) is False
+
+
+@pytest.mark.parametrize(
+    "driver",
+    [EBICModbusV1Amplifier, EBICModbusV1TcpAmplifier],
+    ids=["serial", "tcp"],
+)
+def test_fixed_output_polarity_is_declared(driver):
+    """The signal path fixes the polarity at +1; no access bit claims control."""
+    inversion = driver.capabilities.invert_output
+
+    assert inversion == InversionCapabilities(fixed=1)
+    assert inversion.fixed == 1
+    assert inversion.read is False
+    assert inversion.write is False
+    assert bool(inversion) is True
+
+
+@pytest.mark.parametrize(
+    "driver",
+    [EBICModbusV1Preamp, EBICModbusV1PreampTcp],
+    ids=["serial", "tcp"],
+)
+def test_preamp_output_polarity_stays_unsupported(driver):
+    """The raw coil drivers declare no inversion at all."""
+    inversion = driver.capabilities.invert_output
+
+    assert inversion == InversionCapabilities()
+    assert bool(inversion) is False
 
 
 @pytest.mark.asyncio

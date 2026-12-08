@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `InversionCapabilities` extends `Access` with the polarity a board applies by
+  default and a `fixed` polarity for hardware whose inversion can be neither
+  read nor switched. `CurrentAmplifierCapabilities.invert_output` now uses it.
+  The EBIC v1.0 semantic driver declares `fixed=1` because its signal path
+  wires the polarity and the board has no inversion relay, so the group is
+  advertised rather than left empty.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added
