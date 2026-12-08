@@ -35,6 +35,7 @@ Classes:
     SelectableCapabilities: An access plus the values it accepts.
     BandwidthCapabilities: A bandwidth domain and whether it is selectable.
     CalibrationDefaults: The board-specific calibration constants.
+    PreampBank: The feedback resistors sharing one op-amp channel's constants.
     PreampCapabilities: Preamp feedback-resistor selection and clip geometry.
     BoostCapabilities: Boost stage gain selection.
     OutputVoltageCapabilities: Static output voltage swing limits.
@@ -46,6 +47,7 @@ Classes:
     TransferNominal: The nominal transfer-line inputs of the analog chain.
 """
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Generic, TypeVar
@@ -238,6 +240,31 @@ class BandwidthCapabilities:
 
 
 @dataclass(frozen=True, slots=True)
+class PreampBank:
+    """
+    One group of feedback resistors sharing an op-amp channel's constants.
+
+    The resistors of a bank are wired to the same summing node, so one offset
+    and one input current describe them all. Which resistors belong together,
+    and what a bank is called, is the driver's hardware knowledge: the name is
+    an opaque label here.
+
+    Attributes:
+        name (str): The driver's label for the bank, unique within its
+            :class:`CalibrationDefaults`.
+        rf_ohms (tuple[float, ...]): Transimpedances the bank offers, in ohm.
+        du_v (float): Summing-node offset of the bank's op-amp channel, in V.
+        i_amp_a (float): The amplifier's own input current on the bank's
+            op-amp channel, in A.
+    """
+
+    name: str
+    rf_ohms: tuple[float, ...]
+    du_v: float
+    i_amp_a: float
+
+
+@dataclass(frozen=True, slots=True)
 class CalibrationDefaults:
     """
     The board-specific calibration constants of an amplifier.
@@ -248,36 +275,77 @@ class CalibrationDefaults:
     They are measurements, not settings, so they live in the capability set
     beside the other static geometry.
 
+    The preamp constants travel in banks: one bank groups the feedback
+    resistors that share one op-amp channel's offset and bias current, so a
+    board with any number of channels describes them without the model naming
+    a channel. Assigning resistors to a bank is the driver's hardware
+    knowledge. An empty ``banks`` tuple is the unmeasured state, not an error.
+
     Attributes:
-        du_low_z: Summing-node offset of the low-Z preamp channel, in V.
-        du_high_z: Summing-node offset of the high-Z preamp channel, in V.
-        i_amp_low_z: The amplifier's own input current on the low-Z channel, in A.
-        i_amp_high_z: The amplifier's own input current on the high-Z channel, in A.
-        node_gain_comp: Compensation-node volts per DAC output volt, in V/V.
-        node_gain_bias: Residual mismatch of the two bias paths, in V/V.
-        bias_dac_scale: Volts across the sample per bias-channel DAC volt, in V/V.
-        v_null_comp: Compensation-node voltage at zero DAC output, in V.
-        v_null_bias: Bias-node voltage at zero DAC output, in V.
+        banks (tuple[PreampBank, ...]): The preamp channel constants, one bank
+            per op-amp channel.
+        node_gain_comp (float): Compensation-node volts per DAC output volt, in
+            V/V.
+        node_gain_bias (float): Bias-node volts per DAC output volt, in V/V.
+        bias_dac_scale (float): Volts across the sample per bias-channel DAC
+            volt, in V/V.
+        v_null_comp (float): Compensation-node voltage at zero DAC output, in V.
+        v_null_bias (float): Bias-node voltage at zero DAC output, in V.
     """
 
-    # Summing-node offset of the low-Z preamp channel, in V.
-    du_low_z: float
-    # Summing-node offset of the high-Z preamp channel, in V.
-    du_high_z: float
-    # The amplifier's own input current on the low-Z channel, in A.
-    i_amp_low_z: float
-    # The amplifier's own input current on the high-Z channel, in A.
-    i_amp_high_z: float
-    # Compensation-node volts per DAC output volt, in V/V.
+    banks: tuple[PreampBank, ...]
     node_gain_comp: float
-    # Residual mismatch of the two bias paths, in V/V.
     node_gain_bias: float
-    # Volts across the sample per bias-channel DAC volt, in V/V.
     bias_dac_scale: float
-    # Compensation-node voltage at zero DAC output, in V.
     v_null_comp: float
-    # Bias-node voltage at zero DAC output, in V.
     v_null_bias: float
+
+    def __post_init__(self) -> None:
+        """Reject banks that cannot describe disjoint hardware in finite numbers."""
+        names: set[str] = set()
+        claimed: dict[float, str] = {}
+        for bank in self.banks:
+            name = bank.name.strip()
+            if not name:
+                raise ValueError(f"bank name must be non-empty, got {bank.name!r}")
+            if name in names:
+                raise ValueError(f"duplicate bank name {bank.name!r}")
+            names.add(name)
+            if not bank.rf_ohms:
+                raise ValueError(f"bank {name!r} must name at least one resistor")
+            heard: set[float] = set()
+            for ohm in bank.rf_ohms:
+                if not math.isfinite(ohm) or ohm <= 0:
+                    raise ValueError(
+                        f"bank {name!r} resistor must be finite and positive, "
+                        f"got {ohm!r} ohm"
+                    )
+                if ohm in heard:
+                    raise ValueError(f"bank {name!r} names {ohm!r} ohm twice")
+                heard.add(ohm)
+                if ohm in claimed:
+                    raise ValueError(
+                        f"{ohm!r} ohm belongs to both {claimed[ohm]!r} and {name!r}"
+                    )
+                claimed[ohm] = name
+            if not math.isfinite(bank.du_v):
+                raise ValueError(
+                    f"bank {name!r} du_v must be finite, got {bank.du_v!r} V"
+                )
+            if not math.isfinite(bank.i_amp_a):
+                raise ValueError(
+                    f"bank {name!r} i_amp_a must be finite, got {bank.i_amp_a!r} A"
+                )
+        for field_name in (
+            "node_gain_comp",
+            "node_gain_bias",
+            "bias_dac_scale",
+            "v_null_comp",
+            "v_null_bias",
+        ):
+            value = getattr(self, field_name)
+            if not math.isfinite(value):
+                raise ValueError(f"{field_name} must be finite, got {value!r}")
 
 
 @dataclass(frozen=True, slots=True)

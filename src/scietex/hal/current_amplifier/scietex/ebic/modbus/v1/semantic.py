@@ -68,6 +68,7 @@ from .....base import (
     IndicationCapabilities,
     InversionCapabilities,
     OutputVoltageCapabilities,
+    PreampBank,
     PreampCapabilities,
     SelectableCapabilities,
     TransferNominal,
@@ -86,6 +87,7 @@ from .relaymap import (
     BiasCompensationSource,
     Relay,
     RelayReadback,
+    RfChannel,
     coil_index,
     coil_level,
     decode_coils,
@@ -102,6 +104,33 @@ _BOOST_GAINS: tuple[float, ...] = (1.0, 3.0, 10.0, 30.0)
 # widens a make-before-break overlap, so it does not raise this floor.
 DEFAULT_RELAY_SETTLE_S: float = 0.008
 """Default delay after a make write before the writes that depend on it, in seconds."""
+
+_PREAMP_CONSTANTS: dict[RfChannel, tuple[float, float]] = {
+    RfChannel.LOW_Z: (0.002066, -1.391e-9),
+    RfChannel.HIGH_Z: (0.001970, -2.44e-12),
+}
+"""Per-channel ``(du_v, i_amp_a)`` of the 2026-12-03 bench re-baseline."""
+
+_CHANNEL_BY_OHM: dict[float, RfChannel] = {
+    float(ohm): RF_CHANNEL[relay] for ohm, relay in RF_RELAY.items()
+}
+"""Feedback resistor in ohm to the channel that can select it."""
+
+_PREAMP_BANKS: tuple[PreampBank, ...] = tuple(
+    PreampBank(
+        name=channel.value,
+        rf_ohms=tuple(ohm for ohm in RF_OHMS if _CHANNEL_BY_OHM[ohm] is channel),
+        du_v=du_v,
+        i_amp_a=i_amp_a,
+    )
+    for channel, (du_v, i_amp_a) in _PREAMP_CONSTANTS.items()
+)
+"""The preamp banks, grouped from the relay map's resistor-to-channel assignment.
+
+One bank per op-amp channel, and the resistors keep their ``RF_OHMS`` order
+within a bank, so a change to the relay map reaches the capability declaration
+without a second edit.
+"""
 
 
 class _SettleBarrier:
@@ -248,19 +277,16 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
             options=(BiasCompensationSource.MANUAL, BiasCompensationSource.DAC),
         ),
         input_overcurrent=IndicationCapabilities(present=True, read=True),
-        # Post-STM32-swap bench re-baseline of 2026-12-03. node_gain_comp
-        # follows k_v = 2.455 (1.985 = 5.03 / 2.455); the pre-swap 2.012 came
-        # from the nominal k_v = 2.5 and is wrong for the shipped board.
+        # The DAC paths are a 0-5 V to +/-5 V converter, so the null sits at
+        # half scale and the node gain is two. The previous 2.454 V and 1.985
+        # were measured residuals of the legacy model, not nominal constants.
         calibration=CalibrationDefaults(
-            du_low_z=0.002066,
-            du_high_z=0.001970,
-            i_amp_low_z=-1.391e-9,
-            i_amp_high_z=-2.44e-12,
-            node_gain_comp=1.985,
-            node_gain_bias=0.0,
+            banks=_PREAMP_BANKS,
+            node_gain_comp=2.0,
+            node_gain_bias=2.0,
             bias_dac_scale=2.0,
-            v_null_comp=2.454,
-            v_null_bias=2.454,
+            v_null_comp=2.5,
+            v_null_bias=2.5,
         ),
         # Same 2026-12-03 re-baseline as node_gain_comp (1.985 = 5.03 / 2.455):
         # 2.455 is a design nominal for the output stage, not a per-board

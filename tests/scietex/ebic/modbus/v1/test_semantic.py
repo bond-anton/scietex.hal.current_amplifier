@@ -21,6 +21,7 @@ try:
         FilterSetting,
         FilterType,
         InversionCapabilities,
+        PreampBank,
         UnexpectedResponse,
     )
     from src.scietex.hal.current_amplifier.scietex.ebic.modbus.v1 import (
@@ -53,6 +54,7 @@ except ModuleNotFoundError:
         FilterSetting,
         FilterType,
         InversionCapabilities,
+        PreampBank,
         UnexpectedResponse,
     )
     from scietex.hal.current_amplifier.scietex.ebic.modbus.v1 import (
@@ -190,6 +192,16 @@ def _driver(fake, **kwargs) -> EBICModbusV1Amplifier:
 def _coils(*engaged: Relay) -> list[bool]:
     """Build the seventeen coil values that engage exactly ``engaged``."""
     return [coil_level(relay, relay in engaged) for relay in Relay]
+
+
+def _preamp_bank(channel, du_v, i_amp_a) -> PreampBank:
+    """Return the bank the relay map assigns to ``channel``, with its constants."""
+    return PreampBank(
+        name=channel.value,
+        rf_ohms=tuple(ohm for ohm in RF_OHMS if RF_CHANNEL[RF_RELAY[ohm]] is channel),
+        du_v=du_v,
+        i_amp_a=i_amp_a,
+    )
 
 
 def _replay(initial, writes):
@@ -931,15 +943,15 @@ async def test_capability_surface_matches_the_relay_map():
     calibration = capabilities.calibration
     assert calibration is not None
     assert calibration == CalibrationDefaults(
-        du_low_z=0.002066,
-        du_high_z=0.001970,
-        i_amp_low_z=-1.391e-9,
-        i_amp_high_z=-2.44e-12,
-        node_gain_comp=1.985,
-        node_gain_bias=0.0,
+        banks=(
+            _preamp_bank(RfChannel.LOW_Z, 0.002066, -1.391e-9),
+            _preamp_bank(RfChannel.HIGH_Z, 0.001970, -2.44e-12),
+        ),
+        node_gain_comp=2.0,
+        node_gain_bias=2.0,
         bias_dac_scale=2.0,
-        v_null_comp=2.454,
-        v_null_bias=2.454,
+        v_null_comp=2.5,
+        v_null_bias=2.5,
     )
 
     nominal = capabilities.transfer_nominal
@@ -976,6 +988,30 @@ async def test_capability_surface_matches_the_relay_map():
         "can_set_invert_output",
     ):
         assert getattr(driver, name) is False
+
+
+@pytest.mark.parametrize(
+    "driver",
+    [EBICModbusV1Amplifier, EBICModbusV1TcpAmplifier],
+    ids=["serial", "tcp"],
+)
+def test_calibration_banks_follow_the_relay_map(driver):
+    """Every feedback resistor lands in exactly one bank, its own channel's."""
+    calibration = driver.capabilities.calibration
+    assert calibration is not None
+
+    # Both sides derive from the relay map, so a change to either resistor table
+    # reaches this assertion without a second edit.
+    assert {bank.name for bank in calibration.banks} == {
+        channel.value for channel in RF_CHANNEL.values()
+    }
+    for bank in calibration.banks:
+        channel = RfChannel(bank.name)
+        assert bank.rf_ohms == tuple(
+            ohm for ohm in RF_OHMS if RF_CHANNEL[RF_RELAY[ohm]] is channel
+        )
+    grouped = [ohm for bank in calibration.banks for ohm in bank.rf_ohms]
+    assert sorted(grouped) == sorted(RF_OHMS)
 
 
 @pytest.mark.parametrize(

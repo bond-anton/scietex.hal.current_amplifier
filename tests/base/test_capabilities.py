@@ -1,5 +1,6 @@
 """Tests for the capability model."""
 
+import math
 from dataclasses import FrozenInstanceError, fields
 
 import pytest
@@ -10,6 +11,7 @@ try:
         BandwidthCapabilities,
         BiasCompensationSource,
         BoostCapabilities,
+        CalibrationDefaults,
         CompensationCapabilities,
         CurrentAmplifierCapabilities,
         DcBiasCapabilities,
@@ -18,6 +20,7 @@ try:
         IndicationCapabilities,
         InversionCapabilities,
         OutputVoltageCapabilities,
+        PreampBank,
         PreampCapabilities,
         SelectableCapabilities,
     )
@@ -27,6 +30,7 @@ except ModuleNotFoundError:
         BandwidthCapabilities,
         BiasCompensationSource,
         BoostCapabilities,
+        CalibrationDefaults,
         CompensationCapabilities,
         CurrentAmplifierCapabilities,
         DcBiasCapabilities,
@@ -35,6 +39,7 @@ except ModuleNotFoundError:
         IndicationCapabilities,
         InversionCapabilities,
         OutputVoltageCapabilities,
+        PreampBank,
         PreampCapabilities,
         SelectableCapabilities,
     )
@@ -419,3 +424,103 @@ def test_indication_distinguishes_the_four_combinations():
     assert (present_observable.present, present_observable.read) == (True, True)
     with pytest.raises(ValueError):
         IndicationCapabilities(present=False, read=True)
+
+
+_NOMINALS = {
+    "node_gain_comp": 2.0,
+    "node_gain_bias": 2.0,
+    "bias_dac_scale": 2.0,
+    "v_null_comp": 2.5,
+    "v_null_bias": 2.5,
+}
+
+
+def _bank(name="alpha", rf_ohms=(1e3, 1e4), du_v=0.002, i_amp_a=-1e-9):
+    """Return one preamp bank, with every field overridable per test."""
+    return PreampBank(name=name, rf_ohms=rf_ohms, du_v=du_v, i_amp_a=i_amp_a)
+
+
+def _calibration(**overrides):
+    """Return calibration defaults carrying the nominal scalars and no banks."""
+    return CalibrationDefaults(banks=(), **{**_NOMINALS, **overrides})
+
+
+def test_calibration_banks_are_arbitrary_in_number():
+    """Three channels are as valid as one or two; no bank count is special."""
+    banks = (
+        _bank("alpha", (1e3,)),
+        _bank("beta", (1e4,)),
+        _bank("gamma", (1e5,)),
+    )
+
+    assert CalibrationDefaults(banks=banks, **_NOMINALS).banks == banks
+
+
+def test_calibration_accepts_no_banks_as_the_unmeasured_state():
+    """An unmeasured board declares no bank instead of failing."""
+    assert _calibration().banks == ()
+
+
+def test_calibration_rejects_a_resistor_claimed_by_two_banks():
+    """A resistor wired to one summing node cannot belong to another."""
+    banks = (_bank("alpha", (1e3, 1e4)), _bank("beta", (1e4,)))
+
+    with pytest.raises(ValueError, match="belongs to both"):
+        CalibrationDefaults(banks=banks, **_NOMINALS)
+
+
+def test_calibration_rejects_a_resistor_claimed_twice_in_one_bank():
+    """Repeating a resistor inside a bank says nothing new about the hardware."""
+    with pytest.raises(ValueError, match="twice"):
+        CalibrationDefaults(banks=(_bank("alpha", (1e3, 1e3)),), **_NOMINALS)
+
+
+def test_calibration_rejects_a_duplicate_bank_name():
+    """Two banks cannot share one label, since the name identifies the group."""
+    banks = (_bank("alpha", (1e3,)), _bank("alpha", (1e4,)))
+
+    with pytest.raises(ValueError, match="duplicate bank name"):
+        CalibrationDefaults(banks=banks, **_NOMINALS)
+
+
+@pytest.mark.parametrize("name", ["", "   "], ids=["empty", "blank"])
+def test_calibration_rejects_an_empty_bank_name(name):
+    """A bank name is a label, so whitespace alone is not one."""
+    with pytest.raises(ValueError, match="bank name"):
+        CalibrationDefaults(banks=(_bank(name, (1e3,)),), **_NOMINALS)
+
+
+def test_calibration_rejects_a_bank_without_resistors():
+    """A bank with no resistor shares its constants with no channel."""
+    with pytest.raises(ValueError, match="at least one resistor"):
+        CalibrationDefaults(banks=(_bank("alpha", ()),), **_NOMINALS)
+
+
+@pytest.mark.parametrize("ohm", [0.0, -1.0, math.inf, math.nan])
+def test_calibration_rejects_a_non_positive_resistor(ohm):
+    """A transimpedance must be a finite, positive resistance."""
+    with pytest.raises(ValueError, match="finite and positive"):
+        CalibrationDefaults(banks=(_bank("alpha", (ohm,)),), **_NOMINALS)
+
+
+@pytest.mark.parametrize("field_name", ["du_v", "i_amp_a"])
+def test_calibration_rejects_a_non_finite_channel_constant(field_name):
+    """An offset or bias current is a real number, never an infinity."""
+    bank = _bank(**{field_name: math.nan})
+
+    with pytest.raises(ValueError, match=field_name):
+        CalibrationDefaults(banks=(bank,), **_NOMINALS)
+
+
+def test_calibration_accepts_zero_and_negative_channel_constants():
+    """An offset and a bias current may sit at zero or either polarity."""
+    bank = _bank(du_v=0.0, i_amp_a=-1e-9)
+
+    assert CalibrationDefaults(banks=(bank,), **_NOMINALS).banks == (bank,)
+
+
+@pytest.mark.parametrize("field_name", sorted(_NOMINALS))
+def test_calibration_rejects_a_non_finite_scalar(field_name):
+    """The node transfer constants are measurements, so they are finite."""
+    with pytest.raises(ValueError, match=field_name):
+        _calibration(**{field_name: math.nan})

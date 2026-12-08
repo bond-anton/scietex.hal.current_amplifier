@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `CalibrationDefaults` resolves the preamp constants through an
+  arbitrary number of `PreampBank` values instead of the four `du_low_z`,
+  `du_high_z`, `i_amp_low_z` and `i_amp_high_z` fields. A bank names the
+  feedback resistors that share one op-amp channel's offset and bias current;
+  the name is opaque to the base library and the assignment is the driver's
+  hardware knowledge, so a board with any number of preamp channels describes
+  them the same way. The EBIC v1.0 semantic driver groups the relay map's eight
+  resistors by channel, and its node constants move to the operator's nominals:
+  `v_null_comp = v_null_bias = 2.5`, `node_gain_comp = node_gain_bias = 2.0`.
+  `bias_dac_scale` keeps its legacy value for now.
+
 ## [0.10.0] - 2026-12-08
 
 ### Added

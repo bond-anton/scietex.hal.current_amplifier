@@ -24,6 +24,7 @@ Classes:
     IndicationCapabilities: A status signal and whether it is readable.
     InversionCapabilities: An access plus the inversion applied by default.
     OutputVoltageCapabilities: Static output voltage swing limits.
+    PreampBank: The feedback resistors sharing one op-amp channel's constants.
     PreampCapabilities: Preamp feedback-resistor selection and clip geometry.
     RegisterMapIncomplete: A register needed by the operation is not mapped.
     SelectableCapabilities: An access plus the values it accepts.
@@ -51,6 +52,7 @@ from .capabilities import (
     IndicationCapabilities,
     InversionCapabilities,
     OutputVoltageCapabilities,
+    PreampBank,
     PreampCapabilities,
     SelectableCapabilities,
     TransferNominal,
@@ -76,6 +78,7 @@ __all__ = [
     "IndicationCapabilities",
     "InversionCapabilities",
     "OutputVoltageCapabilities",
+    "PreampBank",
     "PreampCapabilities",
     "RegisterMapIncomplete",
     "SelectableCapabilities",
