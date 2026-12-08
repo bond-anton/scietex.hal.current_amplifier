@@ -524,3 +524,20 @@ def test_calibration_rejects_a_non_finite_scalar(field_name):
     """The node transfer constants are measurements, so they are finite."""
     with pytest.raises(ValueError, match=field_name):
         _calibration(**{field_name: math.nan})
+
+
+def test_calibration_accepts_a_positive_v_diff_linear_window():
+    """A measured differential window is declared and read back unchanged."""
+    assert _calibration(v_diff_linear_v=1.25).v_diff_linear_v == 1.25
+
+
+def test_calibration_v_diff_linear_window_defaults_to_none():
+    """A driver that does not measure the window leaves it undeclared."""
+    assert _calibration().v_diff_linear_v is None
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, math.inf, math.nan])
+def test_calibration_rejects_a_non_positive_v_diff_linear_window(value):
+    """The window is a positive width, so zero, negative or non-finite is invalid."""
+    with pytest.raises(ValueError, match="v_diff_linear_v"):
+        _calibration(v_diff_linear_v=value)

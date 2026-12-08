@@ -287,6 +287,9 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
             bias_dac_scale=2.0,
             v_null_comp=2.5,
             v_null_bias=2.5,
+            # Nominal diode-clamp half-width of the in-amp inputs; re-measure
+            # per board.
+            v_diff_linear_v=1.0,
         ),
         # Same 2026-12-03 re-baseline as node_gain_comp (1.985 = 5.03 / 2.455):
         # 2.455 is a design nominal for the output stage, not a per-board

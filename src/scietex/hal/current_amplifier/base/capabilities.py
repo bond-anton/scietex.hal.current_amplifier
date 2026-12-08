@@ -275,6 +275,10 @@ class CalibrationDefaults:
     They are measurements, not settings, so they live in the capability set
     beside the other static geometry.
 
+    The differential linear window is the boundary that actually bounds the
+    usable input-current span, so it, too, is a measurement like the DAC node
+    gains rather than declared geometry.
+
     The preamp constants travel in banks: one bank groups the feedback
     resistors that share one op-amp channel's offset and bias current, so a
     board with any number of channels describes them without the model naming
@@ -291,6 +295,11 @@ class CalibrationDefaults:
             volt, in V/V.
         v_null_comp (float): Compensation-node voltage at zero DAC output, in V.
         v_null_bias (float): Bias-node voltage at zero DAC output, in V.
+        v_diff_linear_v (float | None): Half-width of the instrumentation
+            amplifier's linear differential window, in V. Back-to-back diode
+            pairs across its two inputs conduct beyond this magnitude, so the
+            output stops tracking the input. ``None`` when the driver does not
+            declare it.
     """
 
     banks: tuple[PreampBank, ...]
@@ -299,6 +308,10 @@ class CalibrationDefaults:
     bias_dac_scale: float
     v_null_comp: float
     v_null_bias: float
+    #: Half-width of the instrumentation amplifier's linear differential
+    #: window, in V.  Back-to-back diode pairs across its two inputs conduct
+    #: beyond this magnitude.  ``None`` when the driver does not declare it.
+    v_diff_linear_v: float | None = None
 
     def __post_init__(self) -> None:
         """Reject banks that cannot describe disjoint hardware in finite numbers."""
@@ -346,6 +359,11 @@ class CalibrationDefaults:
             value = getattr(self, field_name)
             if not math.isfinite(value):
                 raise ValueError(f"{field_name} must be finite, got {value!r}")
+        v_diff = self.v_diff_linear_v
+        if v_diff is not None and (not math.isfinite(v_diff) or v_diff <= 0):
+            raise ValueError(
+                f"v_diff_linear_v must be finite and positive, got {v_diff!r}"
+            )
 
 
 @dataclass(frozen=True, slots=True)

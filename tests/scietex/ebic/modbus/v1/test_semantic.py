@@ -952,6 +952,7 @@ async def test_capability_surface_matches_the_relay_map():
         bias_dac_scale=2.0,
         v_null_comp=2.5,
         v_null_bias=2.5,
+        v_diff_linear_v=1.0,
     )
 
     nominal = capabilities.transfer_nominal

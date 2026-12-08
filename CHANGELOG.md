@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `CalibrationDefaults.v_diff_linear_v` declares the half-width of the
+  instrumentation amplifier's linear differential window, in V: the magnitude
+  at which the back-to-back diode pairs across its inputs conduct and the output
+  stops tracking the input. `None` when a driver does not declare it. The EBIC
+  v1.0 semantic driver declares `1.0`, a nominal to be re-measured per board.
+
 ## [0.11.0] - 2026-12-08
 
 ### Changed

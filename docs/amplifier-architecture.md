@@ -392,7 +392,8 @@ since a signal can exist without being readable.
 | `bias_compensation_source` | `SelectableCapabilities(access=Access(read=True, write=True), options=(BiasCompensationSource.MANUAL, BiasCompensationSource.DAC))` | The shared source relay 13 drives for bias and compensation; `MANUAL` is the power-on state |
 | `filters` | `FilterCapabilities()` | Absent: no filter relays, fixed filtering |
 | `invert_output` | `InversionCapabilities(fixed=1)` | Polarity wired at `+1` by the signal path: neither readable nor writable, and the `fixed` declaration is what keeps the group truthy |
-| `calibration` | `CalibrationDefaults(banks=_PREAMP_BANKS, node_gain_comp=2.0, node_gain_bias=2.0, bias_dac_scale=2.0, v_null_comp=2.5, v_null_bias=2.5)` | Driver-declared factory constants: the bank grouping (`PreampBank`: name, `rf_ohms`, `du_v`, `i_amp_a`) and the five scalars; an empty `banks` tuple is the unmeasured state, `None` when a driver declares none |
+| `calibration` | `CalibrationDefaults(banks=_PREAMP_BANKS, node_gain_comp=2.0, node_gain_bias=2.0, bias_dac_scale=2.0, v_null_comp=2.5, v_null_bias=2.5, v_diff_linear_v=1.0)` | Driver-declared factory constants: the bank grouping (`PreampBank`: name, `rf_ohms`, `du_v`, `i_amp_a`) and the six scalars; an empty `banks` tuple is the unmeasured state, `None` when a driver declares none |
+| `calibration.v_diff_linear_v` | `1.0` | Nominal half-width of the in-amp's linear differential window, where the back-to-back diode pairs across its inputs begin to conduct. It bounds the usable input-current span more tightly than the output rails at low gain; the value is a per-board measurement, re-measured from the clamp rather than assumed from the diodes' forward voltage |
 
 ### Derived input-current range
 
