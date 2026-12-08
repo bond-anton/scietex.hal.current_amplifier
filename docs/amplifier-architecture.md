@@ -339,7 +339,7 @@ to a coil or register cannot be observed over the bus.
 | Bias/compensation source (DAC vs manual) | yes (relay 13) | yes - coil writable; the DAC level is not |
 | Enable states (bias, compensation, relays) | yes | yes - coils 0-16, readable by FC01, writable by FC05/FC0F |
 | Bandwidth / filtering | fixed by design | no - not adjustable, not reportable |
-| Invert | absent | absent |
+| Invert | wired at `+1` (no relay) | no - not switchable, not readable |
 | Voltage / current measurements | absent | absent |
 
 The Overcurrent comparator has a status path only in firmware `f895ca8` and
