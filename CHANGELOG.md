@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- `CalibrationDefaults.bias_dac_scale` is gone. It was a required field with
+  no consumer, and after the model rewrite it duplicated `node_gain_bias`
+  exactly: the legacy second meaning, a cancellation residual, no longer
+  exists. **Breaking:** a consumer that projects the field off the HAL group
+  raises `AttributeError` until it stops reading it; plugin 0.11.0 and earlier
+  do, so they require this HAL release and their own projection update in the
+  same image. One source of truth per constant remains.
+
 ## [0.12.0] - 2026-12-09
 
 ### Added

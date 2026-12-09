@@ -429,7 +429,6 @@ def test_indication_distinguishes_the_four_combinations():
 _NOMINALS = {
     "node_gain_comp": 2.0,
     "node_gain_bias": 2.0,
-    "bias_dac_scale": 2.0,
     "v_null_comp": 2.5,
     "v_null_bias": 2.5,
 }
@@ -459,6 +458,35 @@ def test_calibration_banks_are_arbitrary_in_number():
 def test_calibration_accepts_no_banks_as_the_unmeasured_state():
     """An unmeasured board declares no bank instead of failing."""
     assert _calibration().banks == ()
+
+
+def test_calibration_declares_the_node_constants_and_the_linear_window():
+    """Four node constants, the bank tuple and the optional window read back."""
+    banks = (_bank("alpha", (1e3, 1e4)),)
+
+    calibration = CalibrationDefaults(
+        banks=banks,
+        node_gain_comp=1.985,
+        node_gain_bias=2.0,
+        v_null_comp=2.5,
+        v_null_bias=2.4,
+        v_diff_linear_v=0.8,
+    )
+
+    assert calibration.banks == banks
+    assert calibration.node_gain_comp == 1.985
+    assert calibration.node_gain_bias == 2.0
+    assert calibration.v_null_comp == 2.5
+    assert calibration.v_null_bias == 2.4
+    assert calibration.v_diff_linear_v == 0.8
+    assert [field.name for field in fields(CalibrationDefaults)] == [
+        "banks",
+        "node_gain_comp",
+        "node_gain_bias",
+        "v_null_comp",
+        "v_null_bias",
+        "v_diff_linear_v",
+    ]
 
 
 def test_calibration_rejects_a_resistor_claimed_by_two_banks():

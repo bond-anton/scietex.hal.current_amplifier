@@ -949,7 +949,6 @@ async def test_capability_surface_matches_the_relay_map():
         ),
         node_gain_comp=2.0,
         node_gain_bias=2.0,
-        bias_dac_scale=2.0,
         v_null_comp=2.5,
         v_null_bias=2.5,
         v_diff_linear_v=1.0,

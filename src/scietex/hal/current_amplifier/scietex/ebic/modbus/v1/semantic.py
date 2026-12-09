@@ -284,7 +284,6 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
             banks=_PREAMP_BANKS,
             node_gain_comp=2.0,
             node_gain_bias=2.0,
-            bias_dac_scale=2.0,
             v_null_comp=2.5,
             v_null_bias=2.5,
             # Nominal diode-clamp half-width of the in-amp inputs; re-measure

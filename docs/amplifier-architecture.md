@@ -252,10 +252,9 @@ output source turns that gain into the volts it reports is not this package's
 concern: `v0` and `polarity` describe the reported output rather than the analog
 chain, and this board's read path is non-inverting, so `polarity = +1`.
 
-`Vb_smp = (bias_dac_v - v_null_bias) * bias_dac_scale` is the bias voltage across
-the sample and never enters the current equation. The bias terms cancel in the
-in-amp differential by design; `node_v_bias` is only the residue of an imperfect
-cancellation.
+The voltage the bias DAC puts across the sample never enters the current
+equation: the bias terms cancel in the in-amp differential by design, and
+`node_v_bias` is only the residue of an imperfect cancellation.
 
 **Sign convention (confirmed).** `Vp` falls as the measured current rises: at
 `Rf = 1 MOhm, G = 1` a `+100 nA` source reads `3.1854 V` against a `2.87 V`
@@ -392,7 +391,7 @@ since a signal can exist without being readable.
 | `bias_compensation_source` | `SelectableCapabilities(access=Access(read=True, write=True), options=(BiasCompensationSource.MANUAL, BiasCompensationSource.DAC))` | The shared source relay 13 drives for bias and compensation; `MANUAL` is the power-on state |
 | `filters` | `FilterCapabilities()` | Absent: no filter relays, fixed filtering |
 | `invert_output` | `InversionCapabilities(fixed=1)` | Polarity wired at `+1` by the signal path: neither readable nor writable, and the `fixed` declaration is what keeps the group truthy |
-| `calibration` | `CalibrationDefaults(banks=_PREAMP_BANKS, node_gain_comp=2.0, node_gain_bias=2.0, bias_dac_scale=2.0, v_null_comp=2.5, v_null_bias=2.5, v_diff_linear_v=1.0)` | Driver-declared factory constants: the bank grouping (`PreampBank`: name, `rf_ohms`, `du_v`, `i_amp_a`) and the six scalars; an empty `banks` tuple is the unmeasured state, `None` when a driver declares none |
+| `calibration` | `CalibrationDefaults(banks=_PREAMP_BANKS, node_gain_comp=2.0, node_gain_bias=2.0, v_null_comp=2.5, v_null_bias=2.5, v_diff_linear_v=1.0)` | Driver-declared factory constants: the bank grouping (`PreampBank`: name, `rf_ohms`, `du_v`, `i_amp_a`) and the five scalars; an empty `banks` tuple is the unmeasured state, `None` when a driver declares none |
 | `calibration.v_diff_linear_v` | `1.0` | Nominal half-width of the in-amp's linear differential window, where the back-to-back diode pairs across its inputs begin to conduct. It bounds the usable input-current span more tightly than the output rails at low gain; the value is a per-board measurement, re-measured from the clamp rather than assumed from the diodes' forward voltage |
 
 ### Derived input-current range

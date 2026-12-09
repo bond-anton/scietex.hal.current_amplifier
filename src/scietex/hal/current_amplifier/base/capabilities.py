@@ -291,8 +291,6 @@ class CalibrationDefaults:
         node_gain_comp (float): Compensation-node volts per DAC output volt, in
             V/V.
         node_gain_bias (float): Bias-node volts per DAC output volt, in V/V.
-        bias_dac_scale (float): Volts across the sample per bias-channel DAC
-            volt, in V/V.
         v_null_comp (float): Compensation-node voltage at zero DAC output, in V.
         v_null_bias (float): Bias-node voltage at zero DAC output, in V.
         v_diff_linear_v (float | None): Half-width of the instrumentation
@@ -307,7 +305,6 @@ class CalibrationDefaults:
     banks: tuple[PreampBank, ...]
     node_gain_comp: float
     node_gain_bias: float
-    bias_dac_scale: float
     v_null_comp: float
     v_null_bias: float
     #: Half-width of the instrumentation amplifier's linear differential
@@ -357,7 +354,6 @@ class CalibrationDefaults:
         for field_name in (
             "node_gain_comp",
             "node_gain_bias",
-            "bias_dac_scale",
             "v_null_comp",
             "v_null_bias",
         ):
