@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-09
+
 ### Removed
 
 - `CalibrationDefaults.bias_dac_scale` is gone. It was a required field with
