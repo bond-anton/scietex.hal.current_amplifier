@@ -5,7 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.13.1] - 2026-12-13
+
+### Fixed
+
+- Corrected the `output_stage_gain` declared for the EBIC current driver: the
+  `2.455` introduced in 0.9.0 is the voltmeter channel's `k_v`, not an output
+  stage of the current channel. The driver now declares
+  `output_stage_gain = 1.0`, so the nominal current transfer is
+  `k_i = polarity * gain * Rf_eff`. The 0.9.0 note
+  `node_gain_comp = 1.985 = 5.03 / 2.455` is historical — `5.03 / 2.455 = 2.049`,
+  the measured pair was `4.873 / 2.455 = 1.985`. `FACTORY_OUTPUT_STAGE_GAIN` is
+  retained only as the fallback for drivers that bind no output stage.
 
 ## [0.13.0] - 2026-12-09
 

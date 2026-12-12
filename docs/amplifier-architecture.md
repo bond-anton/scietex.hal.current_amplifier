@@ -236,8 +236,12 @@ amplifier's output:
 Vp          = du - Rf * (I_in + i_amp)
 node_v_comp = (comp_dac_v - v_null_comp) * node_gain_comp
 node_v_bias = (bias_dac_v - v_null_bias) * node_gain_bias
-V_out       = v0 + polarity * gain * (node_v_comp + node_v_bias - Vp)
+V_out       = v0 + polarity * gain * (node_v_comp - Vp)
 ```
+
+`V_bias` не входит в передачу: `Vp` уже определён как `V_preamp_out − V_bias`, а
+ин-амп видит `(V_bias + node_v_comp) − V_preamp_out`, поэтому смещение
+сокращается.
 
 `Vp` is the pre-amp summing node. `du` and `i_amp` are the summing-node offset and
 the amplifier's own input current of the **selected bank** — the `du_v` and
@@ -636,7 +640,8 @@ Iin     = ( V_final / (finalGain · G) − Vcomp ) / Rf
 > `current_model.py` (`V0`, `Kv`, `dU`, `I_amp`). Действующая модель — §6: `V_out`
 > считается от инструментального усилителя, а постоянные платы объявлены как
 > номиналы `calibration`, которые измерение заменяет. Раздел оставлен как запись
-> измерения.
+> измерения. Потолки `Imax↑/↓` с `Kv · G · Rf` ниже — прежняя форма записи;
+> действующие границы задаёт `output_window_v`, а наклон — `polarity · k_i = gain · Rf_eff`.
 
 Эталон: `10 мВ` на `100 кОм`, то есть `100 нА`, подан на вход преампа и не
 менялся между точками. Свип `Rf` × `G` (семь групп замеров) подгонялся прежней

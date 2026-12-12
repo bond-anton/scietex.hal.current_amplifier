@@ -290,11 +290,13 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
             # per board.
             v_diff_linear_v=1.0,
         ),
-        # Same 2026-12-03 re-baseline as node_gain_comp (1.985 = 5.03 / 2.455):
-        # 2.455 is a design nominal for the output stage, not a per-board
-        # measurement, and the output offset is not characterised yet.
+        # This current channel has no output stage: the transresistance is the
+        # TIA feedback resistor times the in-amp boost, so the nominal
+        # output-stage gain is unity. 2.455 is the voltmeter channel's booster
+        # nominal and does not belong in the current transfer. The output
+        # offset is not characterised yet.
         transfer_nominal=TransferNominal(
-            output_stage_gain=2.455,
+            output_stage_gain=1.0,
             output_offset_v=None,
         ),
     )
