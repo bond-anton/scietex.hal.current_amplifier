@@ -956,7 +956,6 @@ async def test_capability_surface_matches_the_relay_map():
 
     nominal = capabilities.transfer_nominal
     assert nominal is not None
-    assert nominal.output_stage_gain == 1.0
     assert nominal.output_offset_v is None
 
     # A driver that does not declare the group resolves no nominal line.

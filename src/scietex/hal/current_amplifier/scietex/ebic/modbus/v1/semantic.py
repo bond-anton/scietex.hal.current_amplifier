@@ -291,14 +291,9 @@ class EBICModbusV1Amplifier(CurrentAmplifierProtocol):
             v_diff_linear_v=1.0,
         ),
         # This current channel has no output stage: the transresistance is the
-        # TIA feedback resistor times the in-amp boost, so the nominal
-        # output-stage gain is unity. 2.455 is the voltmeter channel's booster
-        # nominal and does not belong in the current transfer. The output
-        # offset is not characterised yet.
-        transfer_nominal=TransferNominal(
-            output_stage_gain=1.0,
-            output_offset_v=None,
-        ),
+        # TIA feedback resistor times the in-amp boost, ``gain * Rf_eff``. The
+        # output offset is not characterised yet.
+        transfer_nominal=TransferNominal(output_offset_v=None),
     )
 
     relays: RelayAccess

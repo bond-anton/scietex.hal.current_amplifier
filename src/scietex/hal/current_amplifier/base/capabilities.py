@@ -377,13 +377,10 @@ class TransferNominal:
     per-board number that does not exist yet.
 
     Attributes:
-        output_stage_gain: Gain of the amplifier's output stage, in V/V.
         output_offset_v: Output-stage offset in V, or ``None`` when not
             characterised.
     """
 
-    # Gain of the amplifier's output stage, in V/V.
-    output_stage_gain: float
     # Output-stage offset in V, or None when not characterised.
     output_offset_v: float | None = None
 
